@@ -88,7 +88,7 @@ export function HistoryPanel({
   run,
 }: {
   active: boolean;
-  request: number;
+  request: { replyId?: string };
   snapshot: Snapshot;
   connect: () => void;
   run: Run;
@@ -104,7 +104,7 @@ export function HistoryPanel({
   const [search, setSearch] = useState('');
   const [hit, setHit] = useState(0);
   const [located, setLocated] = useState<{ id: string; match: string }>();
-  const jumping = useRef(false);
+  const jumping = useRef('');
   const lastRequest = useRef(request);
   const [away, setAway] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function HistoryPanel({
   }, []);
   const locate = useCallback(
     (id: string) => {
-      jumping.current = true;
+      jumping.current = id;
       setLocated({ id, match: needle });
       dismissSearch();
     },
@@ -176,22 +176,28 @@ export function HistoryPanel({
     if (active) setDraft(connection.draft);
   }, [active, connection]);
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!active || !snapshot.visible) return;
     if (lastRequest.current !== request) {
       lastRequest.current = request;
       dismissSearch();
-      latest();
+      const id = request.replyId;
+      if (id && messages.some((line) => line.id === id)) {
+        jumping.current = id;
+        setLocated({ id, match: '' });
+      } else latest();
     } else if (find.current) find.current.focus({ preventScroll: true });
     else input.current?.focus({ preventScroll: true });
-  }, [active, request, dismissSearch]);
+  }, [active, request, dismissSearch, snapshot.visible]);
   const filtering = !!needle;
   useLayoutEffect(() => {
     const host = scroll.current;
     if (!active || filtering || !host) return;
     // Keep the unfiltered reader's position independent of the search results.
-    if (jumping.current) {
-      jumping.current = false;
-      host.querySelector('.message[aria-current] mark')?.scrollIntoView({ block: 'center' });
+    if (located && jumping.current === located.id) {
+      jumping.current = '';
+      const target = host.querySelector('.message[aria-current]');
+      if (located.match) target?.querySelector('mark')?.scrollIntoView({ block: 'center' });
+      else target?.scrollIntoView({ block: 'start' });
       lastTop.current = host.scrollTop;
       follow.current = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
       setAway(!follow.current);
@@ -202,7 +208,7 @@ export function HistoryPanel({
     });
     observer.observe(host);
     return () => observer.disconnect();
-  }, [active, filtering]);
+  }, [active, filtering, located]);
   useLayoutEffect(() => {
     if (!active || !needle || !scroll.current) return;
     if (current === 0) scroll.current.scrollTop = 0;

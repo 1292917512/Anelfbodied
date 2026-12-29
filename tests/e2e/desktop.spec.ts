@@ -3245,13 +3245,28 @@ test('message streams follow new text, keep a manual reading position and show a
     frame({ type: 'delta', delta: text });
     await expect(draft).toBeVisible();
     await expect.poll(() => draft.evaluate(atEnd)).toBe(true);
-    frame({ type: 'reply', content: text });
+    const full = '从这里开始阅读\n' + text.repeat(15) + '最后一行';
+    frame({ type: 'reply', content: full });
     frame({ type: 'turn_end', reason: 'completed' });
     const final = pet.locator('.bubble-text:not(.draft)');
     await expect(final).toBeVisible();
     await expect.poll(() => final.evaluate(atEnd)).toBe(true);
     await pet.getByRole('button', { name: '查看对话记录' }).click();
     await expect(panel.locator('.history-view')).toContainText('第二个问题');
+    await expect(final).toHaveCount(0);
+    const article = panel.locator('.message[aria-current] p');
+    await expect(article).toContainText('从这里开始阅读');
+    await expect(panel.locator('.message[aria-current] header')).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() =>
+        article.evaluate((node) => {
+          const host = node.closest('.history-scroll')!.getBoundingClientRect();
+          return node.getBoundingClientRect().top - host.top;
+        }),
+      )
+      .toBeGreaterThanOrEqual(0);
+    await expect.poll(() => history.evaluate(atEnd)).toBe(false);
+    await panel.getByRole('button', { name: '回到最新' }).click();
     await expect.poll(() => history.evaluate(atEnd)).toBe(true);
     expect(delivered).toEqual([true, true]);
   } finally {

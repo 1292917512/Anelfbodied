@@ -22,12 +22,12 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [view, setView] = useState<PanelView>('settings');
   const [error, setError] = useState('');
-  const [historyRequest, setHistoryRequest] = useState(0);
+  const [historyRequest, setHistoryRequest] = useState<{ replyId?: string }>({});
   const nav = useRef<HTMLElement>(null);
-  const navigate = (next: PanelView, reveal = false) => {
+  const navigate = (next: PanelView, reveal = false, replyId?: string) => {
     setError('');
     setView(next);
-    if (next === 'history' && reveal) setHistoryRequest((n) => n + 1);
+    if (next === 'history' && reveal) setHistoryRequest({ replyId });
   };
   useEffect(() => {
     const off = observeState<Snapshot>(
@@ -36,7 +36,7 @@ export function App() {
       setSnapshot,
       (error) => setError(String(error)),
     );
-    const offView = window.embodied.onView((next) => navigate(next, true));
+    const offView = window.embodied.onView((next, replyId) => navigate(next, true, replyId));
     const reveal = (event: Event) => {
       const section = event.target;
       if (!(section instanceof HTMLDetailsElement) || !section.open) return;

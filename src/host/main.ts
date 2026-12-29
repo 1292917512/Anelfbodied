@@ -415,11 +415,15 @@ async function start(): Promise<void> {
     previewingScale = true;
     petContents.send('pet:preview-scale', parsed.data);
   });
-  listen('app:show', (event, input: unknown) => {
+  listen('app:show', (event, input: unknown, target) => {
     const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);
-    if (!view.success) return;
-    if (event.sender === petContents || event.sender === panelContents)
-      desktop.showPanel(view.data);
+    if (!view.success || (event.sender !== petContents && event.sender !== panelContents)) return;
+    const replyId =
+      view.data === 'history' && typeof target === 'string' && target === anelf.live().replyId
+        ? target
+        : undefined;
+    desktop.showPanel(view.data, replyId);
+    if (replyId) void anelf.dismissReply(replyId).catch(() => log('reply-dismiss-failed'));
   });
   listen('pet:focus', (event, focus: unknown) => {
     if (event.sender === petContents) {

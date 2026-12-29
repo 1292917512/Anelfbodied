@@ -259,13 +259,13 @@ export function Pet() {
     measure();
     return () => observer.disconnect();
   }, [wheel, state.question, state.text, companion.busy, companion.turnError, size, scale, x, y]);
-  const openPanel = (view: PanelView) => {
+  const openPanel = (view: PanelView, replyId?: string) => {
     const bounds = measureControls();
     close();
     const current = engine.current?.state ?? state;
     const anchor = petAnchor(size, current, scale, current.bounds);
     window.embodied.position(normalizePet(size, anchor, scale, bounds));
-    window.embodied.showPanel(view);
+    window.embodied.showPanel(view, replyId);
   };
   return (
     <div
@@ -288,7 +288,7 @@ export function Pet() {
           answer={(id, text) => engine.current?.answer(id, text)}
           decline={(id) => engine.current?.decline(id)}
           connect={() => openPanel('settings')}
-          history={() => openPanel('history')}
+          history={(replyId) => openPanel('history', replyId)}
           placement={bubblePlacement(size, visible, { x, y, width: diameter, height: diameter })}
         />
         {notice && (

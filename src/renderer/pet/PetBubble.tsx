@@ -25,7 +25,7 @@ export function PetBubble({
   answer(id: string, text: string): void;
   decline(id: string): void;
   connect(): void;
-  history(): void;
+  history(replyId?: string): void;
   placement: CSSProperties;
 }) {
   const [error, setError] = useState('');
@@ -172,7 +172,7 @@ export function PetBubble({
               className="icon-button"
               title="打开对话面板"
               aria-label="打开对话面板"
-              onClick={history}
+              onClick={() => history()}
             >
               <Icon name="history" />
             </button>
@@ -206,7 +206,11 @@ export function PetBubble({
         </p>
       )}
       {showHistory && isReply && (
-        <button className="bubble-history" onClick={history}>
+        <button
+          className="bubble-history"
+          onClick={() => history(companion.replyId)}
+          title="从这条回复的开头阅读"
+        >
           查看对话记录 ↗
         </button>
       )}

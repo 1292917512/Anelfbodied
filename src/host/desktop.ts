@@ -71,8 +71,8 @@ export function createDesktop(
     }
   };
   let scale = 1;
-  const showPanel = (view?: PanelView) => {
-    if (view) panel.webContents.send('app:view', view);
+  const showPanel = (view?: PanelView, replyId?: string) => {
+    if (view) panel.webContents.send('app:view', view, replyId);
     if (panel.isVisible()) {
       panel.focus();
       return;

@@ -79,22 +79,24 @@ export class AnelfClient extends EventEmitter {
     this.context?.update(interaction);
   }
   /** The transcript is durable for the session. Its temporary reading time never blocks new work. */
-  async dismissReply(): Promise<void> {
+  async dismissReply(id?: string): Promise<void> {
     const bubble = this.bubble;
-    if (!bubble) return;
+    if (!bubble || (id && id !== bubble.id)) return;
     this.bubble = undefined;
     await this.controller.cancel(bubble.owner, { id: bubble.id });
   }
   live() {
     const { status, detail, draft, busy, turnError } = this.state;
     const latest = this.state.messages.at(-1);
+    const reply = latest?.id.startsWith('reply-') ? latest : undefined;
     return {
       status,
       detail,
       draft,
       busy,
       turnError,
-      replyPreview: latest?.id.startsWith('reply-') ? replyPreview(latest.text) : undefined,
+      replyPreview: reply && replyPreview(reply.text),
+      replyId: reply?.id,
       turn: this.state.session,
     };
   }

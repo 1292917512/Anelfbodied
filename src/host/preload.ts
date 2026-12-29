@@ -44,7 +44,7 @@ const bridge: DesktopBridge = {
   },
   sendGuide: (options) => ipcRenderer.invoke('app:send-guide', options),
   stop: () => ipcRenderer.invoke('app:stop'),
-  showPanel: (view = 'settings') => ipcRenderer.send('app:show', view),
+  showPanel: (view = 'settings', replyId) => ipcRenderer.send('app:show', view, replyId),
   hidePanel: () => ipcRenderer.send('app:hide'),
   setAppearance: (preference) => ipcRenderer.invoke('app:appearance', preference),
   previewScale: (value) => ipcRenderer.send('app:preview-scale', value),
@@ -71,7 +71,8 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('pet:state', handler);
   },
   onView: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, view: PanelView) => callback(view);
+    const handler = (_event: Electron.IpcRendererEvent, view: PanelView, replyId?: string) =>
+      callback(view, replyId);
     ipcRenderer.on('app:view', handler);
     return () => ipcRenderer.removeListener('app:view', handler);
   },

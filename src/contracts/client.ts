@@ -61,6 +61,7 @@ export interface CompanionState extends Pick<
   visible?: boolean;
   turn?: string;
   replyPreview?: string;
+  replyId?: string;
   placement?: PetPlacement;
   active: boolean;
   appearance?: { skin: Skin; scale: number; revision: string };
@@ -82,12 +83,12 @@ export interface DesktopBridge {
   onDraft(callback: (draft: string) => void): () => void;
   sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;
   stop(): Promise<void>;
-  showPanel(view?: PanelView): void;
+  showPanel(view?: PanelView, replyId?: string): void;
   hidePanel(): void;
   focusPet(focus: boolean): void;
   companion(): Promise<CompanionState>;
   onCompanion(callback: (state: Partial<CompanionState>) => void): () => void;
-  onView(callback: (view: PanelView) => void): () => void;
+  onView(callback: (view: PanelView, replyId?: string) => void): () => void;
   setAppearance(preference: { skinId: string; scale: number }): Promise<void>;
   previewScale(value: number | null): void;
   onScalePreview(callback: (value: number | null) => void): () => void;
