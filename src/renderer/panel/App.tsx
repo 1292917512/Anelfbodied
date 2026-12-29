@@ -24,10 +24,10 @@ export function App() {
   const [error, setError] = useState('');
   const [historyRequest, setHistoryRequest] = useState(0);
   const nav = useRef<HTMLElement>(null);
-  const navigate = (next: PanelView) => {
+  const navigate = (next: PanelView, reveal = false) => {
     setError('');
     setView(next);
-    if (next === 'history') setHistoryRequest((n) => n + 1);
+    if (next === 'history' && reveal) setHistoryRequest((n) => n + 1);
   };
   useEffect(() => {
     const off = observeState<Snapshot>(
@@ -36,7 +36,7 @@ export function App() {
       setSnapshot,
       (error) => setError(String(error)),
     );
-    const offView = window.embodied.onView(navigate);
+    const offView = window.embodied.onView((next) => navigate(next, true));
     const reveal = (event: Event) => {
       const section = event.target;
       if (!(section instanceof HTMLDetailsElement) || !section.open) return;
@@ -127,7 +127,7 @@ export function App() {
             aria-current={id === view ? 'page' : undefined}
             aria-keyshortcuts={'Control+' + (index + 1)}
             title={label + ' · Ctrl+' + (index + 1)}
-            onClick={() => navigate(id)}
+            onClick={() => navigate(id, id === view)}
           >
             <Icon name={icon} />
             {short}

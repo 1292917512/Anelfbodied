@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Snapshot } from '../../contracts/client';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
@@ -11,6 +11,8 @@ const Message = memo(function Message({
   user,
   text,
   match,
+  selected,
+  locate,
   revision,
   run,
 }: {
@@ -18,6 +20,8 @@ const Message = memo(function Message({
   user: boolean;
   text: string;
   match: string;
+  selected: boolean;
+  locate?: (id: string) => void;
   revision: string;
   run: Run;
 }) {
@@ -29,9 +33,22 @@ const Message = memo(function Message({
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <article className={'message ' + (user ? 'user' : 'assistant')}>
+    <article
+      className={'message ' + (user ? 'user' : 'assistant')}
+      aria-current={selected || undefined}
+    >
       <header>
         <small>{user ? '你' : '伙伴'}</small>
+        {locate && (
+          <button
+            type="button"
+            className="locate-message text-button"
+            onClick={() => locate(id)}
+            title={selected ? '查看前后文 · Enter' : '查看前后文'}
+          >
+            定位原文
+          </button>
+        )}
         <button
           type="button"
           className="icon-button copy-line"
@@ -83,6 +100,10 @@ export function HistoryPanel({
   const [stopping, setStopping] = useState(false);
   const [searching, setSearching] = useState(false);
   const [search, setSearch] = useState('');
+  const [hit, setHit] = useState(0);
+  const [located, setLocated] = useState<{ id: string; match: string }>();
+  const jumping = useRef(false);
+  const lastRequest = useRef(request);
   const [away, setAway] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +112,17 @@ export function HistoryPanel({
   const lastTop = useRef(0);
   const pending = useRef(false);
   const needle = search.trim().toLowerCase();
+  const lines = useMemo(
+    () =>
+      active && needle
+        ? messages.filter((line) => line.text.toLowerCase().includes(needle))
+        : messages,
+    [active, messages, needle],
+  );
+  const current = Math.min(hit, Math.max(0, lines.length - 1));
+  const moveHit = (direction: number) => {
+    if (lines.length) setHit((current + direction + lines.length) % lines.length);
+  };
   const online = status === 'online';
   const last = messages.at(-1);
   const latest = () => {
@@ -102,11 +134,25 @@ export function HistoryPanel({
       lastTop.current = node.scrollTop;
     }
   };
-  const dismissSearch = () => {
+  const dismissSearch = useCallback(() => {
     setSearching(false);
     setSearch('');
-    input.current?.focus();
-  };
+    setHit(0);
+    input.current?.focus({ preventScroll: true });
+  }, []);
+  const locate = useCallback(
+    (id: string) => {
+      jumping.current = true;
+      setLocated({ id, match: needle });
+      dismissSearch();
+    },
+    [needle, dismissSearch],
+  );
+  useEffect(() => {
+    if (!located) return;
+    const timer = setTimeout(() => setLocated(undefined), 2200);
+    return () => clearTimeout(timer);
+  }, [located]);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -129,30 +175,43 @@ export function HistoryPanel({
   }, [active, connection]);
   useLayoutEffect(() => {
     if (!active) return;
-    setSearching(false);
-    setSearch('');
-    input.current?.focus({ preventScroll: true });
-    latest();
+    if (lastRequest.current !== request) {
+      lastRequest.current = request;
+      dismissSearch();
+      latest();
+    } else if (find.current) find.current.focus({ preventScroll: true });
+    else input.current?.focus({ preventScroll: true });
+  }, [active, request, dismissSearch]);
+  const filtering = !!needle;
+  useLayoutEffect(() => {
+    const host = scroll.current;
+    if (!active || filtering || !host) return;
+    // Keep the unfiltered reader's position independent of the search results.
+    if (jumping.current) {
+      jumping.current = false;
+      host.querySelector('.message[aria-current] mark')?.scrollIntoView({ block: 'center' });
+      lastTop.current = host.scrollTop;
+      follow.current = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
+      setAway(!follow.current);
+    } else if (follow.current) latest();
+    else host.scrollTop = lastTop.current;
     const observer = new ResizeObserver(() => {
       if (follow.current) latest();
     });
-    if (scroll.current) observer.observe(scroll.current);
+    observer.observe(host);
     return () => observer.disconnect();
-  }, [active, request]);
+  }, [active, filtering]);
   useLayoutEffect(() => {
-    if (!active) return;
-    if (needle && scroll.current) {
-      follow.current = false;
-      scroll.current.scrollTop = 0;
-    } else latest();
-  }, [active, needle]);
+    if (!active || !needle || !scroll.current) return;
+    if (current === 0) scroll.current.scrollTop = 0;
+    scroll.current
+      .querySelector('.message[aria-current] mark')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [active, needle, current]);
   useLayoutEffect(() => {
     if (active && follow.current && !needle) latest();
   }, [active, needle, busy, last?.text, last?.id, messages.length, draft, text]);
   if (!active) return null;
-  const lines = needle
-    ? messages.filter((line) => line.text.toLowerCase().includes(needle))
-    : messages;
   const canSend = online && !busy && !posting && !connectionUpdating && !!text.trim();
   const send = () => {
     if (!canSend || pending.current) return;
@@ -193,9 +252,46 @@ export function HistoryPanel({
                 value={search}
                 placeholder="搜索当前对话"
                 maxLength={200}
-                onChange={(e) => setSearch(e.target.value)}
+                title="↑ ↓ 切换结果，Enter 查看前后文"
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setHit(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229 || !needle || !lines.length)
+                    return;
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    moveHit(e.key === 'ArrowUp' ? -1 : 1);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    locate(lines[current]!.id);
+                  }
+                }}
               />
-              <span role="status">{lines.length} 条</span>
+              <span role="status">
+                {needle && lines.length ? current + 1 + ' / ' + lines.length : lines.length + ' 条'}
+              </span>
+              {needle && lines.length > 1 && (
+                <>
+                  <button
+                    className="icon-button"
+                    aria-label="上一条匹配"
+                    title="上一条 · ↑"
+                    onClick={() => moveHit(-1)}
+                  >
+                    <Icon name="arrow" />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="下一条匹配"
+                    title="下一条 · ↓"
+                    onClick={() => moveHit(1)}
+                  >
+                    <Icon name="down" />
+                  </button>
+                </>
+              )}
               <button className="icon-button" aria-label="关闭搜索" onClick={dismissSearch}>
                 <Icon name="close" />
               </button>
@@ -230,13 +326,15 @@ export function HistoryPanel({
         }}
       >
         <div className="history-view" aria-label="消息记录">
-          {lines.map((line) => (
+          {lines.map((line, index) => (
             <Message
               key={line.id}
               id={line.id}
               user={line.role === 'user'}
               text={line.text}
-              match={needle}
+              match={needle || (located?.id === line.id ? located.match : '')}
+              selected={needle ? index === current : located?.id === line.id}
+              locate={needle ? locate : undefined}
               revision={settingsRevision}
               run={run}
             />

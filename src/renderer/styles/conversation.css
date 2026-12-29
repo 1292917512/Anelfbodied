@@ -30,6 +30,17 @@
   height: 28px;
   flex-shrink: 0;
 }
+.conversation-tools:has(input) {
+  gap: 4px;
+  margin-bottom: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-tools:has(input) .icon-button {
+  width: 27px;
+}
+.conversation-tools input + span {
+  padding-inline: 4px;
+}
 .conversation-tools svg {
   width: 16px;
 }
@@ -103,6 +114,27 @@
   border-radius: 3px;
   background: #ffeab2;
   color: inherit;
+}
+.message .locate-message {
+  padding: 3px 6px;
+  font-size: 11px;
+  color: var(--green);
+  background: var(--soft);
+}
+.message[aria-current] p {
+  border-color: #7db5a4;
+  box-shadow: 0 0 0 2px #4d967719;
+}
+.message[aria-current] mark {
+  background: #ffda80;
+}
+.message[aria-current]:not(:has(.locate-message)) p {
+  animation: locate-message 1.7s ease-out;
+}
+@keyframes locate-message {
+  from {
+    background-color: #fff1cd;
+  }
 }
 .message.draft p::after {
   content: '';

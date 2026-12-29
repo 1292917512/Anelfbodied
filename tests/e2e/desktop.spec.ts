@@ -734,12 +734,10 @@ test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplic
   const fixture = wpk
     ? { path: wpk, title: '丛雨', voice: 'motion/Tapface/0', actions: 19 }
     : await voiceFixture(runtime!);
-  test
-    .info()
-    .annotations.push({
-      type: 'source',
-      description: wpk ? 'External WPK' : 'Temporary WPK from local Cubism runtime',
-    });
+  test.info().annotations.push({
+    type: 'source',
+    description: wpk ? 'External WPK' : 'Temporary WPK from local Cubism runtime',
+  });
   await openSettings();
   await panel.getByRole('button', { name: '更换形象', exact: true }).click();
   await panel.locator('.skin-chooser > summary').click();
@@ -2805,6 +2803,44 @@ test('panel composes, searches, copies and stops only the current channel reply'
     const input = panel.getByLabel('输入消息');
     const history = panel.locator('.history-scroll');
     const bottom = () => history.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop < 2);
+    await expect.poll(bottom).toBe(true);
+    const search = panel.getByLabel('搜索当前对话');
+    await history.evaluate((element) => {
+      element.scrollTop = 342;
+    });
+    await expect(panel.getByRole('button', { name: '回到最新' })).toBeVisible();
+    const savedTop = await history.evaluate((element) => element.scrollTop);
+    await panel.keyboard.press('Control+2');
+    await panel.keyboard.press('Control+1');
+    await expect
+      .poll(() => history.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(savedTop, 0);
+    await input.press('Control+f');
+    await search.fill('不存在的条目');
+    await expect(panel.getByText('没有匹配的消息')).toBeVisible();
+    await search.press('Escape');
+    await expect
+      .poll(() => history.evaluate((element) => element.scrollTop))
+      .toBeCloseTo(savedTop, 0);
+    await input.press('Control+f');
+    await search.fill('旧消息 1');
+    await search.press('ArrowUp');
+    const selected = panel.locator('.message[aria-current] p');
+    await expect(selected).toHaveText('旧消息 19');
+    await expect(selected).toBeInViewport();
+    await panel.getByRole('button', { name: '下一条匹配' }).click();
+    await expect(selected).toHaveText('旧消息 1');
+    await search.press('ArrowDown');
+    await expect(selected).toHaveText('旧消息 10');
+    await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(search).toBeVisible();
+    await panel.screenshot({ path: 'test-results/chat-search.png' });
+    await search.press('Enter');
+    await expect(search).not.toBeVisible();
+    await expect(panel.getByText('旧消息 9', { exact: true })).toBeInViewport();
+    await expect(panel.getByText('旧消息 11', { exact: true })).toBeInViewport();
+    await expect(input).toBeFocused();
+    await panel.getByRole('button', { name: '回到最新' }).click();
     await expect.poll(bottom).toBe(true);
     await input.fill('第一行');
     await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
