@@ -42,7 +42,17 @@ export function AppearancePanel({
   };
   return (
     <section className="appearance-view">
-      <div className="behavior-workspace">
+      <div
+        className="behavior-workspace"
+        onFocusCapture={(event) => {
+          const field = event.target;
+          if (!field.matches(':focus-visible')) return;
+          const dock = event.currentTarget.querySelector('.preview-dock');
+          if (dock && field.getBoundingClientRect().top < dock.getBoundingClientRect().bottom) {
+            field.scrollIntoView({ block: 'start' });
+          }
+        }}
+      >
         <div className="preview-dock">
           <div className="appearance-hero" data-preview={sample.id}>
             <div className="skin-preview">
@@ -68,7 +78,7 @@ export function AppearancePanel({
               )}
             </div>
             <div>
-              <h2>{selected.name}</h2>
+              <h2 title={selected.name}>{selected.name}</h2>
               <p className="hint">
                 {appearance.types.find((type) => type.id === selected.type)?.name ?? selected.type}{' '}
                 · {selected.actions.length} 个动作
@@ -105,6 +115,7 @@ export function AppearancePanel({
           }
         />
         <BehaviorPanel
+          key={selected.id}
           skin={selected}
           settings={behaviors}
           run={run}

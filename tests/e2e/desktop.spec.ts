@@ -1769,9 +1769,10 @@ test('imports a sprite skin, changes scale and switches back without interruptin
 
 test('large action lists filter, preview in isolation and yield to agent commands', async () => {
   const source = await mkdtemp(join(tmpdir(), 'pet-library-preview-'));
+  const name = '超长名称和动作试播'.repeat(6);
   await copyFile('src/renderer/public/skins/anelf/idle.png', join(source, 'pet.png'));
   const actions = Object.fromEntries(
-    Array.from({ length: 60 }, (_, i) => [
+    Array.from({ length: 1000 }, (_, i) => [
       'action-' + i,
       {
         source: i % 2 ? 'animation' : 'pose',
@@ -1785,7 +1786,7 @@ test('large action lists filter, preview in isolation and yield to agent command
     JSON.stringify({
       version: 2,
       id: 'action-preview',
-      name: '动作试播',
+      name,
       type: 'png',
       model: {
         animations: {
@@ -1804,14 +1805,44 @@ test('large action lists filter, preview in isolation and yield to agent command
   await panel.keyboard.press('Control+4');
   await panel.locator('.skin-chooser > summary').click();
   await panel.getByRole('button', { name: '导入皮肤文件夹' }).click();
-  await expect(panel.locator('.appearance-hero h2')).toHaveText('动作试播');
+  await expect(panel.locator('.appearance-hero h2')).toHaveText(name);
   await expect(panel.locator('.appearance-hero .model-status')).toHaveText('已就绪');
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.webContents.getURL().includes('view=pet'))!
+      .setSize(360, 460),
+  );
   const behavior = panel.locator('.behavior-settings > summary');
   await behavior.click();
-  await panel.getByLabel('筛选可选动作').fill('特别');
+  const filter = panel.getByLabel('筛选可选动作');
   const touch = panel.getByLabel('触摸动作', { exact: true });
+  await expect(touch.locator('option')).toHaveCount(32);
+  await panel.getByRole('button', { name: '下一组', exact: true }).click();
+  await expect(touch.locator('option').last()).toHaveText('特别回应');
+  await filter.fill('特别');
+  await expect(touch.locator('option')).toHaveCount(3);
   await touch.selectOption(JSON.stringify('action-59'));
   await expect(touch).toHaveValue(JSON.stringify('action-59'));
+  await filter.fill('不存在的词');
+  await expect(touch).toHaveValue(JSON.stringify('action-59'));
+  await filter.fill('');
+  await expect(touch.locator('option')).toHaveCount(33);
+  await touch.focus();
+  await touch.evaluate((field) => field.scrollIntoView({ block: 'start' }));
+  await panel.keyboard.press('Shift+Tab');
+  await expect
+    .poll(() =>
+      panel.evaluate(() => {
+        const field = document.activeElement!;
+        const dock = document.querySelector('.preview-dock')!;
+        return (
+          field.closest('.behavior-settings') !== null &&
+          field.getBoundingClientRect().top >= dock.getBoundingClientRect().bottom - 1
+        );
+      }),
+    )
+    .toBe(true);
+  await panel.screenshot({ path: 'test-results/behavior-mappings.png' });
   await panel.getByRole('button', { name: '试播触摸', exact: true }).click();
   await expect(panel.locator('.appearance-hero')).toHaveAttribute('data-preview', 'touch');
   await expect(panel.locator('.appearance-hero')).toBeInViewport({ ratio: 0.95 });

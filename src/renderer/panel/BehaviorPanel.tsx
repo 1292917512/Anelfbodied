@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Skin } from '../../model/schema';
 import type { BehaviorSettings } from '../../behavior/settings';
 import { matchingActions, hasAudio } from '../../model/action-search';
 import { Icon } from '../components/Icon';
+
+const pageSize = 30;
 
 export function BehaviorPanel({
   skin,
@@ -23,8 +25,16 @@ export function BehaviorPanel({
 }) {
   const [opened, setOpened] = useState(false);
   const [query, setQuery] = useState('');
-  const byName = new Map(skin.actions.map((item) => [item.name, item]));
-  const matches = opened ? matchingActions(skin.actions, query).map((i) => skin.actions[i]!) : [];
+  const [offset, setOffset] = useState(0);
+  const byName = useMemo(
+    () => new Map(opened ? skin.actions.map((item) => [item.name, item]) : []),
+    [opened, skin.actions],
+  );
+  const matches = useMemo(
+    () => (opened ? matchingActions(skin.actions, query) : []),
+    [opened, skin.actions, query],
+  );
+  const page = matches.slice(offset, offset + pageSize).map((i) => skin.actions[i]!);
   const overrides = Object.keys(settings.overrides);
   const set = (id: string, action: string | null) =>
     run(() => window.embodied.setBehaviors({ skinId: skin.id, patch: { [id]: action } }));
@@ -36,6 +46,7 @@ export function BehaviorPanel({
         if (!event.currentTarget.open) {
           clear();
           setQuery('');
+          setOffset(0);
         }
       }}
     >
@@ -53,13 +64,35 @@ export function BehaviorPanel({
               placeholder="按名称或描述筛选动作"
               maxLength={80}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setOffset(0);
+              }}
             />
           )}
-          {!!query && (
-            <p className="hint" role="status">
-              匹配 {matches.length} 个动作，保留当前选项。
-            </p>
+          {(!!query || matches.length > pageSize) && (
+            <div className="binding-pages">
+              <span role="status">
+                {matches.length > pageSize
+                  ? `动作 ${offset + 1}–${offset + page.length} / ${matches.length}`
+                  : matches.length
+                    ? `匹配 ${matches.length} 个动作`
+                    : '没有匹配的动作，已保留当前选项。'}
+              </span>
+              {matches.length > pageSize && (
+                <>
+                  <button disabled={!offset} onClick={() => setOffset(offset - pageSize)}>
+                    上一组
+                  </button>
+                  <button
+                    disabled={offset + pageSize >= matches.length}
+                    onClick={() => setOffset(offset + pageSize)}
+                  >
+                    下一组
+                  </button>
+                </>
+              )}
+            </div>
           )}
           <div className="behavior-mappings">
             {settings.presets.map((preset) => {
@@ -69,8 +102,10 @@ export function BehaviorPanel({
               const defaultAction = settings.defaults[preset.id];
               const disabled = override === '' || !ready;
               const playingThis = playing === preset.id;
-              const choices =
-                current && !matches.includes(current) ? [current, ...matches] : matches;
+              const choices = current && !page.includes(current) ? [current, ...page] : page;
+              const fallback = defaultAction
+                ? '皮肤默认 · ' + (byName.get(defaultAction)?.description || defaultAction)
+                : '自动反馈';
               return (
                 <div className="behavior-row" key={preset.id}>
                   <span>
@@ -79,6 +114,11 @@ export function BehaviorPanel({
                   </span>
                   <select
                     aria-label={preset.name + '动作'}
+                    title={
+                      override === ''
+                        ? '不播放反馈'
+                        : current?.description || current?.name || fallback
+                    }
                     value={override === undefined ? 'default' : JSON.stringify(override)}
                     onChange={(event) => {
                       clear();
@@ -88,11 +128,7 @@ export function BehaviorPanel({
                       );
                     }}
                   >
-                    <option value="default">
-                      {defaultAction
-                        ? '皮肤默认 · ' + (byName.get(defaultAction)?.description || defaultAction)
-                        : '自动反馈'}
-                    </option>
+                    <option value="default">{fallback}</option>
                     <option value={'""'}>不播放反馈</option>
                     {unavailable && (
                       <option disabled value={JSON.stringify(override)}>
