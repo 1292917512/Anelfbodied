@@ -172,13 +172,13 @@ export class AnelfClient extends EventEmitter {
     this.state.draft = '';
     this.notify();
   }
-  async send(text: string): Promise<void> {
+  async send(text: string): Promise<boolean> {
     return this.sendMessage(text, this.skillSelection());
   }
   async sendGuide(local: LocalControlConnection): Promise<void> {
-    return this.sendMessage(channelGuide(this.config?.skillName, local), {});
+    await this.sendMessage(channelGuide(this.config?.skillName, local), {});
   }
-  private async sendMessage(text: string, selection: { skills?: string[] }): Promise<void> {
+  private async sendMessage(text: string, selection: { skills?: string[] }): Promise<boolean> {
     if (this.state.status !== 'online' || this.state.busy || this.abort?.signal.aborted)
       throw new Error('请等待连接或当前回复结束');
     if (!text.trim() || text.length > 16000) throw new Error('消息不能为空，最多 16000 字');
@@ -211,12 +211,12 @@ export class AnelfClient extends EventEmitter {
           : undefined,
       ]);
     } catch {
-      if (this.turn !== turn) return;
+      if (this.turn !== turn) return false;
       this.finishTurn('无法订阅本轮回复，消息尚未发送，请检查频道连接。');
       this.notify();
       throw new Error(this.state.detail);
     }
-    if (this.turn !== turn || generation !== this.generation) return;
+    if (this.turn !== turn || generation !== this.generation) return false;
     if (this.state.status !== 'online') {
       this.finishTurn('连接已变化，消息尚未发送。');
       this.notify();
@@ -233,10 +233,10 @@ export class AnelfClient extends EventEmitter {
         async_mode: true,
       });
       const response = await turn.submission;
-      if (this.turn !== turn) return;
-      if (['accepted', 'ok', 'duplicate'].includes(String(response.status))) return;
+      if (['accepted', 'ok', 'duplicate'].includes(String(response.status))) return true;
+      if (this.turn !== turn) return false;
     } catch {
-      if (this.turn !== turn) return;
+      if (this.turn !== turn) return false;
       this.state.detail = '发送结果未确认，请先核对历史。不会自动重发。';
       this.stopped = true;
       this.notify();

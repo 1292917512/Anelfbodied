@@ -3,6 +3,7 @@ import type { Snapshot } from '../../contracts/client';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
 import { submitOnEnter } from '../composer';
+import { useMessageComposer } from '../useMessageComposer';
 
 type Run = (task: () => Promise<unknown>) => void;
 
@@ -95,7 +96,8 @@ export function HistoryPanel({
   const { connection, settingsRevision, connectionUpdating } = snapshot;
   const { messages, busy, status, session } = connection;
   const [draft, setDraft] = useState(connection.draft);
-  const [text, setText] = useState('');
+  const composer = useMessageComposer(snapshot.conversationKey, active && snapshot.visible);
+  const { text } = composer;
   const [posting, setPosting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -221,8 +223,7 @@ export function HistoryPanel({
     latest();
     run(async () => {
       try {
-        await window.embodied.send(text, settingsRevision);
-        setText((value) => (value === text ? '' : value));
+        await composer.submit(settingsRevision);
       } finally {
         pending.current = false;
         setPosting(false);
@@ -410,7 +411,8 @@ export function HistoryPanel({
             aria-label="输入消息"
             value={text}
             placeholder={online ? (busy ? '可以先写下一条…' : '说点什么…') : '连接后即可发送'}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => composer.change(event.target.value)}
+            onBlur={composer.flush}
             onKeyDown={(event) => submitOnEnter(event, send)}
           />
           <div className="compose-actions">

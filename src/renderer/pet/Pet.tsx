@@ -261,7 +261,7 @@ export function Pet() {
   }, [wheel, state.question, state.text, companion.busy, companion.turnError, size, scale, x, y]);
   const openPanel = (view: PanelView) => {
     const bounds = measureControls();
-    setWheel(false);
+    close();
     const current = engine.current?.state ?? state;
     const anchor = petAnchor(size, current, scale, current.bounds);
     window.embodied.position(normalizePet(size, anchor, scale, bounds));

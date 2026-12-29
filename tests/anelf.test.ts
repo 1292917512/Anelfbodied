@@ -239,7 +239,7 @@ describe('Anelf HTTP channel adapter', () => {
     const pending = f.client.send('尚未发出');
     await expect.poll(() => f.state.messageSubscriptions.length).toBe(1);
     await f.client.stop();
-    await pending;
+    expect(await pending).toBe(false);
     expect(f.requests).toHaveLength(0);
     expect(f.client.snapshot()).toMatchObject({ busy: false, messages: [] });
   });

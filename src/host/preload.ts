@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopBridge, Snapshot, CompanionState, PanelView } from '../contracts/client';
+import type {
+  DesktopBridge,
+  Snapshot,
+  CompanionState,
+  ComposerEdit,
+  PanelView,
+} from '../contracts/client';
 import type { PresentationOrder } from '../protocol/presentation';
 import type { PetPlacement } from '../shared/geometry';
 
@@ -11,7 +17,18 @@ const bridge: DesktopBridge = {
   checkAccess: () => ipcRenderer.invoke('app:check-access'),
   copyMcpConfiguration: () => ipcRenderer.invoke('app:copy-mcp'),
   revealMcpToken: () => ipcRenderer.invoke('app:reveal-mcp-token'),
-  send: (text, expectedRevision) => ipcRenderer.invoke('app:send', { text, expectedRevision }),
+  send: (text, expectedRevision, editId) =>
+    ipcRenderer.invoke('app:send', { text, expectedRevision, editId }),
+  editMessage: (edit) => ipcRenderer.send('app:composer-edit', edit),
+  onComposer: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, edit: ComposerEdit) => callback(edit);
+    ipcRenderer.on('app:composer', handler);
+    ipcRenderer.send('app:composer-watch', true);
+    return () => {
+      ipcRenderer.removeListener('app:composer', handler);
+      if (!ipcRenderer.listenerCount('app:composer')) ipcRenderer.send('app:composer-watch', false);
+    };
+  },
   stopTurn: (session) => ipcRenderer.invoke('app:stop-turn', session),
   cancelBatch: (id, session) => ipcRenderer.invoke('app:cancel-batch', { id, session }),
   copyMessage: (id, expectedRevision) =>

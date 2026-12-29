@@ -1283,6 +1283,42 @@ test('single click opens a wheel and double-click opens only a compact input bub
   await panel.screenshot({ path: 'test-results/compact-panel.png', fullPage: true });
 });
 
+test('carries unsent text between the bubble and panel without sharing it outside the editor', async () => {
+  const body = pet.locator('.pet-body');
+  const bubble = pet.getByRole('textbox', { name: '发送消息' });
+  const editor = panel.getByLabel('输入消息');
+  const original = '在小气泡里起草\n再到面板检查';
+  await body.dblclick({ force: true });
+  await bubble.fill(original);
+  await pet.getByRole('button', { name: '打开对话面板' }).click();
+  await expect(bubble).toHaveCount(0);
+  await expect(editor).toHaveValue(original);
+  await expect(editor).toBeFocused();
+  const text = original + '，继续编辑';
+  await editor.fill(text);
+  await panel.keyboard.press('Escape');
+  await body.dblclick({ force: true });
+  await expect(bubble).toHaveValue(text);
+  expect(
+    await pet.evaluate(async () => JSON.stringify(await window.embodied.companion())),
+  ).not.toContain('在小气泡里起草');
+  expect(
+    await panel.evaluate(async () => JSON.stringify(await window.embodied.snapshot())),
+  ).not.toContain('在小气泡里起草');
+  await pet.keyboard.press('Escape');
+  await panel.reload();
+  await expect(panel.locator('.window-actions')).toBeAttached();
+  await pet.evaluate(() => window.embodied.showPanel('history'));
+  await expect(editor).toHaveValue(text);
+  await panel.evaluate(() =>
+    window.embodied.configure({ connect: false, sessionId: 'another-session' }),
+  );
+  await expect(editor).toHaveValue('');
+  await panel.keyboard.press('Escape');
+  await body.dblclick({ force: true });
+  await expect(bubble).toHaveValue('');
+});
+
 test('updates only active views and resynchronizes receipts after hiding and reloading', async () => {
   await openSettings();
   await panel.evaluate(() => {
@@ -2877,6 +2913,66 @@ test('compact panel keeps edits, switches by shortcut and clears exposed credent
       ),
     )
     .toBe(0);
+});
+
+test('keeps drafts on preflight cancellation and edits during delayed acceptance', async () => {
+  let streams = 0;
+  let stream: ServerResponse | undefined;
+  const posts: ServerResponse[] = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      if (url.searchParams.has('message_id')) {
+        stream = res;
+        if (++streams === 1) return;
+        res.setHeader('X-Anelf-Stream-Scope', 'message');
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(':connected\n\n');
+    } else if (url.pathname === '/api/chat') {
+      req.resume();
+      posts.push(res);
+    } else res.end('{"messages":[]}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing port');
+    await openSettings();
+    await panel.evaluate(
+      (baseUrl) => window.embodied.configure({ baseUrl }),
+      'http://127.0.0.1:' + address.port,
+    );
+    await panel.keyboard.press('Control+1');
+    const editor = panel.getByLabel('输入消息');
+    const text = '这是特意重复的同一句';
+    await editor.fill(text);
+    await editor.press('Enter');
+    await expect.poll(() => streams).toBe(1);
+    await panel.getByRole('button', { name: '停止本轮回复' }).click();
+    const send = panel.getByRole('button', { name: '发送消息', exact: true });
+    await expect(send).toBeEnabled();
+    await expect(editor).toHaveValue(text);
+    expect(posts).toHaveLength(0);
+    await editor.press('Enter');
+    await expect.poll(() => posts.length).toBe(1);
+    await editor.fill('');
+    await editor.fill(text);
+    await editor.blur();
+    posts[0]!.end('{"status":"accepted"}');
+    stream!.write('data: {"type":"turn_end","reason":"completed"}\n\n');
+    await expect(send).toBeEnabled();
+    await expect(editor).toHaveValue(text);
+    await editor.press('Enter');
+    await expect.poll(() => posts.length).toBe(2);
+    posts[1]!.end('{"status":"accepted"}');
+    await expect(editor).toHaveValue('');
+    stream!.write('data: {"type":"turn_end","reason":"completed"}\n\n');
+    await expect(send).toBeDisabled();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('panel composes, searches, copies and stops only the current channel reply', async () => {

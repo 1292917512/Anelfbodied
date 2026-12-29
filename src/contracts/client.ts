@@ -46,6 +46,11 @@ export interface Snapshot {
   update: UpdateState;
 }
 export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
+export interface ComposerEdit {
+  conversationKey: string;
+  editId: string;
+  text: string;
+}
 export interface CompanionState extends Pick<
   ConnectionState,
   'status' | 'detail' | 'draft' | 'busy' | 'turnError'
@@ -68,7 +73,9 @@ export interface DesktopBridge {
   checkAccess(): Promise<AccessReport>;
   copyMcpConfiguration(): Promise<void>;
   revealMcpToken(): Promise<string>;
-  send(text: string, expectedRevision?: string): Promise<void>;
+  send(text: string, expectedRevision?: string, editId?: string): Promise<boolean>;
+  editMessage(edit: ComposerEdit): void;
+  onComposer(callback: (edit: ComposerEdit) => void): () => void;
   stopTurn(session: string): Promise<void>;
   cancelBatch(id: string, session: string): Promise<void>;
   copyMessage(id: string, expectedRevision: string): Promise<void>;

@@ -4,6 +4,7 @@ import type { PetState } from './engine';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
 import { submitOnEnter } from '../composer';
+import { useMessageComposer } from '../useMessageComposer';
 import { Question } from './Question';
 
 export function PetBubble({
@@ -27,7 +28,6 @@ export function PetBubble({
   history(): void;
   placement: CSSProperties;
 }) {
-  const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const [turnError, setTurnError] = useState('');
@@ -35,10 +35,11 @@ export function PetBubble({
   const sending = useRef(false);
   const online = companion.status === 'online';
   const composing = open && !state.prompt;
+  const composer = useMessageComposer(companion.conversationKey, composing);
+  const draft = composer.text;
   const thinking = companion.busy && !state.text && !state.prompt;
   const canSend = !!draft.trim() && online && !companion.busy && !companion.connectionUpdating;
   useLayoutEffect(() => {
-    setDraft('');
     setError('');
   }, [companion.conversationKey]);
   useEffect(() => setTurnError(companion.turnError ?? ''), [companion.turnError]);
@@ -63,14 +64,12 @@ export function PetBubble({
   };
   const send = () => {
     if (!canSend || sending.current) return;
-    const text = draft;
     sending.current = true;
     void run(async () => {
       try {
-        await window.embodied.send(text, companion.settingsRevision);
-        setDraft((previous) => (previous === text ? '' : previous));
+        const unchanged = await composer.submit(companion.settingsRevision);
         // A slow acknowledgement must not dismiss a new draft or a question.
-        if (input.current?.value === text) close();
+        if (unchanged && input.current) close();
       } finally {
         sending.current = false;
       }
@@ -256,7 +255,8 @@ export function PetBubble({
               maxLength={16000}
               title="Enter 发送 · Shift+Enter 换行"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => composer.change(event.target.value)}
+              onBlur={composer.flush}
               onKeyDown={(event) => submitOnEnter(event, send)}
             />
             <button type="submit" aria-label="发送消息" title="发送 · Enter" disabled={!canSend}>

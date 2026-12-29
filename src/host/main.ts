@@ -26,6 +26,7 @@ import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
 import { createRendererDriver } from './renderer-driver';
 import { connectViews } from './view-state';
+import { messageComposer } from './message-composer';
 import { diagnostics } from './diagnostics';
 import { createDesktop } from './desktop';
 import { skinLoaders } from '../composition/skin-loaders';
@@ -316,15 +317,22 @@ async function start(): Promise<void> {
     const current = controller.get('external', id);
     if (current?.session === session) await controller.cancel('external', { id });
   });
+  const composer = messageComposer([panelContents, petContents], () => connection.conversationKey);
+  connection.on('state', composer.resetTarget);
   handle(
     'app:send',
     (input) => {
-      const { text, expectedRevision } = z
-        .object({ text: z.string().max(16000), expectedRevision: z.string().optional() })
+      const { text, expectedRevision, editId } = z
+        .object({
+          text: z.string().max(16000),
+          expectedRevision: z.string().optional(),
+          editId: z.uuid().optional(),
+        })
         .strict()
         .parse(input);
       checkTarget(expectedRevision);
-      return anelf.send(text);
+      const send = () => anelf.send(text);
+      return editId ? composer.submit(editId, text, send) : send();
     },
     true,
   );
@@ -376,6 +384,8 @@ async function start(): Promise<void> {
     ipcMain.on(name, (event, ...args: unknown[]) => {
       if (!quitting) action(event, ...args);
     });
+  listen('app:composer-edit', composer.edit);
+  listen('app:composer-watch', composer.watch);
   listen('app:watch-draft', (event, enabled) => {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
     views.watchDraft(enabled === true);
