@@ -37,8 +37,11 @@ export class GitHubReleases implements ReleaseSource {
       signal,
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': productName },
     });
-    if (response.status === 404) return undefined;
-    if (!response.ok) throw new Error(`检查更新失败（HTTP ${response.status}）`);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      if (response.status === 404) return undefined;
+      throw new Error(`检查更新失败（HTTP ${response.status}）`);
+    }
     const json = z
       .object({
         tag_name: z.string(),

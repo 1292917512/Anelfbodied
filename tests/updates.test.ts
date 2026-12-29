@@ -78,6 +78,39 @@ describe('application upgrades', () => {
     expect(updater.snapshot()).toMatchObject({ phase: 'available', detail: '已取消' });
     expect(existsSync(join(directory, 'download.part'))).toBe(false);
   });
+  it('does not commit a download when cancelled immediately after its last progress event', async () => {
+    const directory = folder();
+    const updater = new Updater(directory, '0.1.1', true, source);
+    await updater.check();
+    updater.on('state', () => {
+      const { phase, received, total } = updater.snapshot();
+      if (phase === 'downloading' && received === total) updater.cancel();
+    });
+    await updater.download();
+    expect(updater.snapshot()).toMatchObject({ phase: 'available', received: 0, detail: '已取消' });
+    for (const name of ['installer.exe', 'download.part', 'release.json'])
+      expect(existsSync(join(directory, name))).toBe(false);
+  });
+
+  it('honors cancellation even when a release source resolves and explains network errors', async () => {
+    const updater = new Updater(folder(), '0.1.1', true, source);
+    const checking = updater.check();
+    updater.cancel();
+    await checking;
+    expect(updater.snapshot()).toMatchObject({ phase: 'idle', detail: '已取消' });
+    const offline = new Updater(folder(), '0.1.1', true, {
+      ...source,
+      latest: async () => {
+        throw new Error('fetch failed');
+      },
+    });
+    await offline.check();
+    expect(offline.snapshot()).toMatchObject({
+      phase: 'error',
+      detail: expect.stringContaining('请检查网络'),
+    });
+  });
+
   it('selects only a newer stable release with the expected asset and digest', async () => {
     expect(newer('0.10.0', '0.9.9')).toBe(true);
     expect(newer('0.1.1', '0.1.1')).toBe(false);

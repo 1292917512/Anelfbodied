@@ -85,9 +85,9 @@ export class Updater extends EventEmitter {
   async check(): Promise<void> {
     const abort = this.begin('checking');
     try {
-      const release = await this.source.latest(
-        AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
-      );
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]);
+      const release = await this.source.latest(signal);
+      signal.throwIfAborted();
       if (!release || !newer(release.version, this.state.currentVersion)) {
         this.release = undefined;
         this.clean();
@@ -125,9 +125,13 @@ export class Updater extends EventEmitter {
     try {
       await rm(this.partial, { force: true });
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15 * 60000)]);
+      signal.throwIfAborted();
       const response = await this.source.download(release, signal);
-      if (!response.ok || !response.body)
+      if (!response.ok || !response.body || signal.aborted) {
+        await response.body?.cancel().catch(() => {});
+        signal.throwIfAborted();
         throw new Error(`下载安装包失败（HTTP ${response.status}）`);
+      }
       file = await open(this.partial, 'wx');
       const hash = createHash('sha256');
       let received = 0,
@@ -143,12 +147,18 @@ export class Updater extends EventEmitter {
           lastPublished = Date.now();
         }
       }
+      signal.throwIfAborted();
       if (received !== release.size || hash.digest('hex') !== release.sha256)
         throw new Error('安装包校验失败，请重新下载');
       await file.sync();
       await file.close();
       file = undefined;
+      signal.throwIfAborted();
       await rename(this.partial, this.executable);
+      if (signal.aborted) {
+        await rm(this.executable, { force: true });
+        signal.throwIfAborted();
+      }
       writeFileSync(`${this.metadata}.tmp`, JSON.stringify(release), { mode: 0o600, flush: true });
       renameSync(`${this.metadata}.tmp`, this.metadata);
       this.change({ phase: 'ready', received });
@@ -162,9 +172,19 @@ export class Updater extends EventEmitter {
     }
   }
   private failed(error: unknown, abort: AbortController): void {
+    const failure = error instanceof Error ? error : new Error('更新失败');
+    const detail =
+      failure.name === 'TimeoutError'
+        ? '请求超时，请检查网络后重试。'
+        : failure.message === 'fetch failed'
+          ? '无法访问更新服务，请检查网络后重试。'
+          : failure.name === 'ZodError'
+            ? '无法识别发布信息，请稍后重新检查。'
+            : failure.message;
     this.change({
       phase: abort.signal.aborted ? (this.release ? 'available' : 'idle') : 'error',
-      detail: abort.signal.aborted ? '已取消' : error instanceof Error ? error.message : '更新失败',
+      received: 0,
+      detail: abort.signal.aborted ? '已取消' : detail,
     });
   }
   cancel(): void {

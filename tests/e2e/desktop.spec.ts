@@ -2057,10 +2057,10 @@ test('packaged update interface shows download progress and a verified install a
               start(controller) {
                 const bytes = new TextEncoder().encode(fixture.payload);
                 controller.enqueue(bytes.subarray(0, 4));
-                setTimeout(() => {
+                Reflect.set(globalThis, 'completeTestDownload', () => {
                   controller.enqueue(bytes.subarray(4));
                   controller.close();
-                }, 1200);
+                });
               },
             }),
           );
@@ -2074,7 +2074,16 @@ test('packaged update interface shows download progress and a verified install a
   await panel.getByRole('button', { name: '检查更新', exact: true }).click();
   await panel.getByRole('button', { name: '下载更新', exact: true }).click();
   await expect(panel.getByRole('progressbar', { name: '更新下载进度' })).toBeVisible();
+  await expect(panel.getByRole('progressbar', { name: '更新下载进度' })).toHaveAttribute(
+    'aria-valuetext',
+    /21% · 4 B \/ 19 B/,
+  );
+  await expect(panel.getByRole('button', { name: '取消下载' })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: '取消下载' })).toBeInViewport({ ratio: 1 });
+  await panel.screenshot({ path: 'test-results/update-download.png' });
+  await app.evaluate(() => Reflect.get(globalThis, 'completeTestDownload')());
   await expect(panel.getByRole('button', { name: '重启并升级', exact: true })).toBeEnabled();
+  await expect(panel.getByText('安装包已下载，重启前会再次校验。')).toBeVisible();
   await panel.screenshot({ path: 'test-results/update-panel.png' });
 });
 
