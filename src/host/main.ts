@@ -187,14 +187,24 @@ async function start(): Promise<void> {
     controller.models.unavailable('Renderer process exited'),
   );
   petContents.on('did-start-loading', activateModel);
-  const anelf = new AnelfClient(controller, fetch, {
-    installation: settings.installation,
-    read: () => ({
-      visible: !pet.isDestroyed() && pet.isVisible(),
-      model: controller.models.snapshot(),
-      activity: controller.presenting,
-    }),
-  });
+  const tokenFile = join(data, 'control-token');
+  const apiToken = existsSync(tokenFile)
+    ? readFileSync(tokenFile, 'utf8').trim()
+    : randomBytes(32).toString('hex');
+  writeFileSync(tokenFile, apiToken, { mode: 0o600 });
+  const anelf = new AnelfClient(
+    controller,
+    fetch,
+    {
+      installation: settings.installation,
+      read: () => ({
+        visible: !pet.isDestroyed() && pet.isVisible(),
+        model: controller.models.snapshot(),
+        activity: controller.presenting,
+      }),
+    },
+    apiToken,
+  );
   const syncContext = () => anelf.updateContext();
   controller.models.on('change', syncContext);
   controller.on('receipt', (receipt: Receipt, owner: string) => {
@@ -204,11 +214,6 @@ async function start(): Promise<void> {
   pet.on('show', syncContext);
   pet.on('hide', syncContext);
   const connection = new ConnectionService(settings, anelf);
-  const tokenFile = join(data, 'control-token');
-  const apiToken = existsSync(tokenFile)
-    ? readFileSync(tokenFile, 'utf8').trim()
-    : randomBytes(32).toString('hex');
-  writeFileSync(tokenFile, apiToken, { mode: 0o600 });
   const port = z.coerce
     .number()
     .int()

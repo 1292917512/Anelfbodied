@@ -1,5 +1,25 @@
 import { expect, it } from 'vitest';
 import { historyCursor, mergeHistory } from '../src/integrations/anelf/history';
+import { displayDelta, maskedToken } from '../src/integrations/anelf/guide';
+
+it('masks echoed local credentials before merging history and at every streaming split', () => {
+  const token = 'acac' + '123abcd'.repeat(8);
+  for (let split = 0; split <= token.length; split++) {
+    const first = displayDelta('返回 ' + token.slice(0, split), token);
+    const next = displayDelta(first.held + token.slice(split) + ' / ' + token + ' / ac', token);
+    const end = displayDelta(next.held + 'tion', token);
+    expect(first.text + next.text + end.text).toBe(
+      '返回 ' + maskedToken + ' / ' + maskedToken + ' / action',
+    );
+    expect(end.held).toBe('');
+  }
+  const merged = mergeHistory(
+    [{ id: 'local', role: 'assistant', text: '已收到 ' + maskedToken }],
+    [{ id: 7, role: 'assistant', content: '已收到 ' + token }],
+    token,
+  );
+  expect(merged).toEqual([{ id: 'history-7', role: 'assistant', text: '已收到 ' + maskedToken }]);
+});
 
 it('keeps overlapping history in order without merging repeated text into an older row', () => {
   const prior = [

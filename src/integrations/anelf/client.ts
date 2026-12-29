@@ -7,7 +7,7 @@ import { connectionSchema, type ConnectionConfig } from './schema';
 import type { ConnectionState } from '../../contracts/channel';
 import { consumeSse } from './sse';
 import { checkStreamResponse, connectionFailure, ConnectionFailure } from './connection-error';
-import { channelGuide, guideForDisplay } from './guide';
+import { channelGuide, displayDelta, guideForDisplay } from './guide';
 import { resolveSkillName } from './skill';
 import { historyCursor, historyLimit, mergeHistory, type HistoryRow } from './history';
 import { checkAnelfAccess } from './access';
@@ -24,6 +24,7 @@ interface Turn {
   submission?: Promise<Record<string, unknown>>;
   gap?: boolean;
   lost?: boolean;
+  held?: string;
 }
 type ReplyScope = { session: string; stopped: boolean };
 
@@ -59,6 +60,7 @@ export class AnelfClient extends EventEmitter {
     private readonly controller: ControlService,
     private readonly fetcher: typeof fetch = fetch,
     private readonly contextSource?: PetContextSource,
+    private readonly controlToken?: string,
   ) {
     super();
   }
@@ -220,7 +222,7 @@ export class AnelfClient extends EventEmitter {
       this.notify();
       throw new Error(this.state.detail);
     }
-    this.addLine(turn.id, 'user', guideForDisplay(text));
+    this.addLine(turn.id, 'user', guideForDisplay(text, this.controlToken));
     try {
       turn.submission = this.post('/api/chat', {
         ...this.target(),
@@ -441,7 +443,7 @@ export class AnelfClient extends EventEmitter {
     // An ascending page can end before the present. The UI retains only the newest 100 rows.
     if (cursor && rows.length >= historyLimit) rows = await read(historyLimit);
     if (signal.aborted || generation !== this.generation) return;
-    this.state.messages = mergeHistory(this.state.messages, rows);
+    this.state.messages = mergeHistory(this.state.messages, rows, this.controlToken);
   }
   private async run(generation: number, signal: AbortSignal): Promise<void> {
     let attempt = 0;
@@ -543,14 +545,23 @@ export class AnelfClient extends EventEmitter {
     if (turn && runId && ['turn_started', 'delta', 'reply', 'turn_end'].includes(frame.type))
       turn.runId = runId;
     if (frame.type === 'reply' && typeof frame.content === 'string') {
-      if (turn) this.state.draft = '';
-      this.reply(frame.content, this.replyScope(messageId, runId));
+      if (turn) {
+        this.state.draft = '';
+        delete turn.held;
+      }
+      this.reply(
+        guideForDisplay(frame.content, this.controlToken),
+        this.replyScope(messageId, runId),
+      );
       return;
     }
     if (!turn) return;
     if (frame.type === 'delta' && !frame.reasoning && typeof frame.delta === 'string') {
       if (this.stopped || turn.gap) return;
-      this.state.draft = (this.state.draft + frame.delta).slice(-16000);
+      const { text, held } = displayDelta((turn.held ?? '') + frame.delta, this.controlToken);
+      turn.held = held;
+      if (!text) return;
+      this.state.draft = (this.state.draft + text).slice(-16000);
       this.emit('draft', this.state.draft);
     } else if (frame.type === 'turn_end') {
       const interrupted = frame.reason === 'interrupted';

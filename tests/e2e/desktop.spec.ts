@@ -3030,14 +3030,38 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     await expect(optIn).not.toBeChecked();
     await expect(guideDetails).toContainText('等待结果');
     await panel.screenshot({ path: 'test-results/channel-guide.png' });
-    const result = '安装完成：anelfbodied-control 已就绪，MCP 已绑定并连接。';
-    for (const frame of [{ type: 'reply', content: result }, { type: 'turn_end' }])
+    const first = connection.token.slice(0, 27);
+    const second = connection.token.slice(27);
+    stream!.write('data: ' + JSON.stringify({ type: 'delta', delta: '安装中 ' + first }) + '\n\n');
+    await expect(pet.locator('.bubble-text.draft')).toHaveText('安装中');
+    stream!.write('data: ' + JSON.stringify({ type: 'delta', delta: second }) + '\n\n');
+    await expect(pet.locator('.bubble-text.draft')).toHaveText('安装中 〈已隐藏〉');
+    const result = '安装完成：anelfbodied-control 已就绪，MCP 已绑定并连接。〈已隐藏〉';
+    const echo = result.replace('〈已隐藏〉', connection.token);
+    for (const frame of [{ type: 'reply', content: echo }, { type: 'turn_end' }])
       stream!.write(`data: ${JSON.stringify(frame)}\n\n`);
+    await expect(pet.locator('.bubble-text')).toHaveText(result);
+    expect(
+      JSON.stringify(await panel.evaluate(() => window.embodied.snapshot())).includes(
+        connection.token,
+      ),
+    ).toBe(false);
     await expect(guideDetails).toContainText('收到回复');
     await guideDetails.click();
     await expect(panel.locator('.guide-reply')).toHaveText(result);
     await panel.getByRole('button', { name: '对话记录', exact: true }).click();
     await expect(panel.locator('.history-view')).not.toContainText(connection.token);
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = async (value) => {
+        Reflect.set(globalThis, 'copiedReply', value);
+      };
+    });
+    const reply = panel.locator('.history-view article').filter({ hasText: result });
+    await reply.hover();
+    await reply.getByRole('button', { name: '复制消息' }).click();
+    await expect
+      .poll(() => app.evaluate(() => Reflect.get(globalThis, 'copiedReply')))
+      .toBe(result);
     await panel.getByRole('button', { name: '连接设置', exact: true }).click();
     await expect(guideDetails).toContainText('收到回复');
     await guideDetails.click();

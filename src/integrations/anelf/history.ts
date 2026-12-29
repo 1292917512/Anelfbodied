@@ -20,7 +20,11 @@ export function historyCursor(lines: ChatLine[]): number | undefined {
 }
 
 /** Preserve persisted row order. Equal messages on different rows are distinct. */
-export function mergeHistory(previous: ChatLine[], rows: HistoryRow[]): ChatLine[] {
+export function mergeHistory(
+  previous: ChatLine[],
+  rows: HistoryRow[],
+  controlToken?: string,
+): ChatLine[] {
   const saved = new Map<string, ChatLine>();
   const local: ChatLine[] = [];
   for (const line of previous) {
@@ -32,7 +36,7 @@ export function mergeHistory(previous: ChatLine[], rows: HistoryRow[]): ChatLine
       continue;
     if (typeof row.id !== 'number' && typeof row.id !== 'string') continue;
     const id = 'history-' + row.id;
-    const text = guideForDisplay(row.content).slice(0, 16000);
+    const text = guideForDisplay(row.content, controlToken).slice(0, 16000);
     if (!saved.has(id)) {
       const match = local.findIndex(
         (line) => line.role === row.role && line.text.trim() === text.trim(),

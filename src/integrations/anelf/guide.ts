@@ -9,10 +9,24 @@ const skillEntry =
 const heading = '请帮我完成 AnelfBodied 桌宠的频道接入，当前选择的技能名称是 ';
 export const maskedToken = '〈已隐藏〉';
 
-export function guideForDisplay(text: string): string {
+export function guideForDisplay(text: string, controlToken?: string): string {
+  if (controlToken) text = text.replaceAll(controlToken, maskedToken);
   return text.startsWith(heading)
     ? text.replace(/"Authorization":\s*"Bearer [^"]*"/g, `"Authorization": "Bearer ${maskedToken}"`)
     : text;
+}
+
+/** Hold only the suffix that could still become a credential in the next SSE fragment. */
+export function displayDelta(chunk: string, controlToken?: string) {
+  if (!controlToken) return { text: chunk, held: '' };
+  const text = chunk.replaceAll(controlToken, maskedToken);
+  let start = Math.max(0, text.length - controlToken.length + 1);
+  while ((start = text.indexOf(controlToken[0]!, start)) !== -1) {
+    const held = text.slice(start);
+    if (controlToken.startsWith(held)) return { text: text.slice(0, start), held };
+    start++;
+  }
+  return { text, held: '' };
 }
 
 /** The control credential is omitted unless the user opted in for this request. */
