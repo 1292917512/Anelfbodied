@@ -4,6 +4,7 @@ import {
   regionContains,
   regionBounds,
   sameHitRegions,
+  pointerUpdates,
   type HitRegion,
 } from '../../shared/hit-region';
 import { fullModelBounds, type Bounds } from '../../shared/geometry';
@@ -57,7 +58,7 @@ export function usePointerRegions(hitMask: () => HitMask | undefined) {
           ...rectangles(root, '.pet-bubble, .pet-wheel'),
         ];
         if (!previous || !sameHitRegions(previous, regions)) {
-          window.embodied.hitRegions(regions);
+          window.embodied.hitRegions(pointerUpdates(previous, regions));
           previous = regions;
         }
         measuredAt = now;

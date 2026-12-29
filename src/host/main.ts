@@ -388,7 +388,7 @@ async function start(): Promise<void> {
     if (parsed.success) anelf.updateContext(parsed.data);
   });
   listen('pet:regions', (event, input: unknown) => {
-    if (event.sender !== petContents) return;
+    if (event.sender !== petContents || event.senderFrame !== petContents.mainFrame) return;
     const regions = pointerRegionsSchema.safeParse(input);
     if (regions.success) pointer.setRegions(regions.data);
   });

@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events';
 import type { BrowserWindow } from 'electron';
 import { alphaMask, maskContains } from '../src/model/hit-mask';
 import {
+  applyPointerUpdates,
+  pointerUpdates,
   regionBounds,
   regionContains,
   sameHitRegions,
@@ -28,6 +30,50 @@ const region: HitRegion = {
 afterEach(() => vi.useRealTimers());
 
 describe('model pointer boundary', () => {
+  it('reuses only the previous surface, replaces changed opacity, and clears stale transforms', () => {
+    const moved = { ...region, origin: { x: 50, y: 80 }, mask: structuredClone(mask) };
+    const update = pointerUpdates([region], [moved]);
+    expect(update[0]).toMatchObject({ kind: 'transform', origin: moved.origin });
+    expect(update[0]).not.toHaveProperty('mask');
+    expect(pointerRegionsSchema.safeParse(update).success).toBe(true);
+    expect(pointerRegionsSchema.safeParse([{ ...update[0], mask }]).success).toBe(false);
+    const applied = applyPointerUpdates([region], update);
+    expect(applied).toEqual([moved]);
+    expect(applied[0]?.kind === 'model' && applied[0].mask).toBe(mask);
+    expect(applyPointerUpdates([], update)).toEqual([]);
+    expect(
+      applyPointerUpdates([{ kind: 'rect', x: 1, y: 1, width: 1, height: 1 }], update),
+    ).toEqual([]);
+    expect(pointerUpdates(undefined, [moved])).toEqual([moved]);
+    moved.mask.bits[0]! ^= 2;
+    expect(pointerUpdates([region], [moved])).toEqual([moved]);
+    expect(pointerUpdates([], [moved])).toEqual([moved]);
+  });
+  it('does not poll the cursor with no visible input regions', () => {
+    vi.useFakeTimers();
+    let visible = true;
+    const window = Object.assign(new EventEmitter(), {
+      webContents: new EventEmitter(),
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      getBounds: () => ({ x: 0, y: 0 }),
+      setIgnoreMouseEvents: vi.fn(),
+    });
+    const boundary = new PointerBoundary(window as unknown as BrowserWindow);
+    expect(vi.getTimerCount()).toBe(0);
+    boundary.setRegions([region]);
+    expect(vi.getTimerCount()).toBe(1);
+    visible = false;
+    window.emit('hide');
+    boundary.setRegions([region]);
+    expect(vi.getTimerCount()).toBe(0);
+    visible = true;
+    window.emit('show');
+    expect(vi.getTimerCount()).toBe(1);
+    window.webContents.emit('did-start-loading');
+    expect(vi.getTimerCount()).toBe(0);
+    window.emit('closed');
+  });
   it('skips identical payloads but publishes pixel, transform and control changes', () => {
     const copy = { ...region, mask: { ...mask, bits: mask.bits.slice() } };
     expect(sameHitRegions([region], [copy])).toBe(true);

@@ -9,6 +9,47 @@ export type HitRegion =
   | { kind: 'rect'; x: number; y: number; width: number; height: number; radius?: number }
   | { kind: 'model'; origin: Point; horizontal: Point; vertical: Point; mask: HitMask };
 
+type ModelRegion = Extract<HitRegion, { kind: 'model' }>;
+export type PointerUpdate =
+  HitRegion | (Pick<ModelRegion, 'origin' | 'horizontal' | 'vertical'> & { kind: 'transform' });
+
+function sameMask(a: HitMask, b: HitMask): boolean {
+  return (
+    a === b ||
+    (a.width === b.width &&
+      a.height === b.height &&
+      a.bits.length === b.bits.length &&
+      a.bits.every((value, index) => value === b.bits[index]))
+  );
+}
+
+/** Ordered IPC can reuse the previous mask at the same slot while the surface moves. */
+export function pointerUpdates(
+  previous: HitRegion[] | undefined,
+  next: HitRegion[],
+): PointerUpdate[] {
+  return next.map((region, index) => {
+    const before = previous?.[index];
+    if (region.kind !== 'model' || before?.kind !== 'model' || !sameMask(before.mask, region.mask))
+      return region;
+    const { origin, horizontal, vertical } = region;
+    return { kind: 'transform', origin, horizontal, vertical };
+  });
+}
+
+export function applyPointerUpdates(previous: HitRegion[], updates: PointerUpdate[]): HitRegion[] {
+  const result: HitRegion[] = [];
+  for (const [index, update] of updates.entries()) {
+    if (update.kind !== 'transform') result.push(update);
+    else {
+      const before = previous[index];
+      if (before?.kind !== 'model') return [];
+      result.push({ ...update, kind: 'model', mask: before.mask });
+    }
+  }
+  return result;
+}
+
 /** Compares geometry and opacity samples before publishing pointer regions. */
 export function sameHitRegions(previous: HitRegion[], next: HitRegion[]): boolean {
   if (previous.length !== next.length) return false;
@@ -25,15 +66,7 @@ export function sameHitRegions(previous: HitRegion[], next: HitRegion[]): boolea
     if (region.kind !== 'model' || other.kind !== 'model') return false;
     for (const point of ['origin', 'horizontal', 'vertical'] as const)
       if (region[point].x !== other[point].x || region[point].y !== other[point].y) return false;
-    const a = region.mask,
-      b = other.mask;
-    return (
-      a === b ||
-      (a.width === b.width &&
-        a.height === b.height &&
-        a.bits.length === b.bits.length &&
-        a.bits.every((value, i) => value === b.bits[i]))
-    );
+    return sameMask(region.mask, other.mask);
   });
 }
 

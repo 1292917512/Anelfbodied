@@ -1,5 +1,5 @@
 import type { ActionResult, Receipt } from '../protocol/schema';
-import type { HitRegion } from '../shared/hit-region';
+import type { PointerUpdate } from '../shared/hit-region';
 import type { PresentationOrder } from '../protocol/presentation';
 import type { ConnectionState } from './channel';
 import type {
@@ -78,7 +78,7 @@ export interface DesktopBridge {
   dragPet(request: PetDragRequest | null): void;
   interaction(kind: 'touch' | 'drag' | 'drop' | 'drag_cancelled'): void;
   onPetDrag(callback: (point: PetPlacement | null) => void): () => void;
-  hitRegions(regions: HitRegion[]): void;
+  hitRegions(regions: PointerUpdate[]): void;
   answer(id: string, result: ActionResult): void;
   ready(): void;
   modelStatus(status: Pick<ModelCapabilities, 'revision' | 'status' | 'detail'>): void;

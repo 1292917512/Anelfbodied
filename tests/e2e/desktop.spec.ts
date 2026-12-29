@@ -17,7 +17,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { PROTOCOL } from '../../src/protocol/schema';
 import type { AccessReport, ConnectionOverview } from '../../src/integrations/anelf/contracts';
 import type { ModelCapabilities } from '../../src/protocol/model';
-import type { HitRegion } from '../../src/shared/hit-region';
+import type { HitRegion, PointerUpdate } from '../../src/shared/hit-region';
 import { regionBounds } from '../../src/shared/hit-region';
 
 const require = createRequire(import.meta.url);
@@ -845,7 +845,12 @@ test.beforeEach(async () => {
       window.webContents.getURL().includes('view=pet'),
     )!;
     const contents = pet.webContents;
-    const state = globalThis as unknown as { observedRegions: HitRegion[]; regionUpdates: number };
+    const state = globalThis as unknown as {
+      observedRegions: HitRegion[];
+      regionUpdates: number;
+      maskBytes: number;
+      transforms: number;
+    };
     let pressed = false;
     // Keep native hover input separate from the simulated pressed mouse button.
     contents.on('before-mouse-event', (event, mouse) => {
@@ -860,9 +865,18 @@ test.beforeEach(async () => {
     });
     state.observedRegions = [];
     state.regionUpdates = 0;
-    ipcMain.on('pet:regions', (event, regions: HitRegion[]) => {
+    state.maskBytes = 0;
+    state.transforms = 0;
+    ipcMain.on('pet:regions', (event, regions: PointerUpdate[]) => {
       if (event.sender !== contents) return;
-      state.observedRegions = regions;
+      state.observedRegions = regions.map((region, i): HitRegion => {
+        if (region.kind === 'model') state.maskBytes += region.mask.bits.byteLength;
+        if (region.kind !== 'transform') return region;
+        const previous = state.observedRegions[i];
+        if (previous?.kind !== 'model') throw new Error('Transform without a model mask');
+        state.transforms++;
+        return { ...region, kind: 'model', mask: previous.mask };
+      });
       state.regionUpdates++;
     });
   });
@@ -915,6 +929,35 @@ const openSettings = async () => {
   await pet.getByRole('menuitem', { name: '连接设置', exact: true }).click();
   await expect(panel.getByLabel('频道地址')).toBeVisible();
 };
+
+test('reuses the current PNG opacity mask as the model moves', async () => {
+  await probePointer();
+  await steadyModel();
+  const stats = () =>
+    app.evaluate(() => {
+      const { maskBytes, transforms } = globalThis as unknown as {
+        maskBytes: number;
+        transforms: number;
+      };
+      return { maskBytes, transforms };
+    });
+  const start = await stats();
+  expect(start.maskBytes).toBeGreaterThan(0);
+  const from = await modelHitPoint();
+  await expectPointerAt(from.x, from.y, false);
+  await request(
+    '/v1/commands',
+    command('no-mask-copy', [{ action: 'move', x: 0.25, y: 0.25, durationMs: 700 }]),
+  );
+  await expect
+    .poll(async () => (await (await request('/v1/receipts/no-mask-copy')).json()).status)
+    .toBe('completed');
+  await expect.poll(async () => (await stats()).transforms).toBeGreaterThan(start.transforms);
+  expect((await stats()).maskBytes).toBe(start.maskBytes);
+  await expectPointerAt(from.x, from.y, true);
+  const to = await modelHitPoint();
+  await expectPointerAt(to.x, to.y, false);
+});
 
 test('single click opens a wheel and double-click opens only a compact input bubble', async () => {
   await pet.locator('.pet-body').click({ force: true });

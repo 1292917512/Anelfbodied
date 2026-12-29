@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { HitRegion } from '../shared/hit-region';
+import type { PointerUpdate } from '../shared/hit-region';
 import type { Bounds, PetPlacement } from '../shared/geometry';
 
 const normalized = z.number().min(0).max(1);
@@ -30,7 +30,8 @@ const mask = z
   })
   .refine((mask) => mask.bits.length === Math.ceil((mask.width * mask.height) / 8));
 
-export const pointerRegionsSchema: z.ZodType<HitRegion[]> = z
+const transform = { origin: point, horizontal: point, vertical: point };
+export const pointerRegionsSchema: z.ZodType<PointerUpdate[]> = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({
@@ -43,11 +44,10 @@ export const pointerRegionsSchema: z.ZodType<HitRegion[]> = z
       }),
       z.object({
         kind: z.literal('model'),
-        origin: point,
-        horizontal: point,
-        vertical: point,
+        ...transform,
         mask,
       }),
+      z.object({ kind: z.literal('transform'), ...transform }).strict(),
     ]),
   )
   .max(4);
