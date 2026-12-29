@@ -1235,6 +1235,9 @@ test('stops hit testing while hidden and restores the model mask on show', async
   const before = await samples();
   await show(false);
   await expect.poll(async () => (await samples()).size).toBe(0);
+  await expect
+    .poll(() => pet.locator('.skin-frame').evaluate((element) => element.getAnimations().length))
+    .toBe(0);
   await show(true);
   await expect.poll(async () => (await samples()).maskBytes).toBeGreaterThan(before.maskBytes);
   const hit = await modelHitPoint();
@@ -3412,6 +3415,39 @@ test('MCP SDK cancellation stops a channel handshake without losing saved settin
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('breathing eases through its crest and stops on a live motion preference change', async () => {
+  await pet.emulateMedia({ reducedMotion: 'no-preference' });
+  const frame = pet.locator('.skin-frame');
+  const looping = () =>
+    frame.evaluate((element) =>
+      element
+        .getAnimations()
+        .some((animation) => animation.effect?.getTiming().iterations === Infinity),
+    );
+  await expect.poll(looping).toBe(true);
+  const [start, before, peak, after] = await frame.evaluate((element) => {
+    const animation = element
+      .getAnimations()
+      .find((entry) => entry.effect?.getTiming().iterations === Infinity)!;
+    animation.pause();
+    const samples = [0, 0.46, 0.5, 0.54].map((phase) => {
+      animation.currentTime = phase * Number(animation.effect!.getTiming().duration);
+      return new DOMMatrixReadOnly(getComputedStyle(element).transform).m42;
+    });
+    animation.play();
+    return samples;
+  });
+  const amplitude = Math.abs(peak! - start!);
+  expect(amplitude).toBeGreaterThan(1);
+  expect(Math.abs(peak! - before!) / amplitude).toBeLessThan(0.025);
+  expect(Math.abs(peak! - after!) / amplitude).toBeLessThan(0.025);
+  await pet.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(looping).toBe(false);
+  await expect(frame).toHaveCSS('transform', 'none');
+  await pet.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(looping).toBe(true);
 });
 
 test('generic drag feedback settles into a running idle animation', async () => {

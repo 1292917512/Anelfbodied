@@ -11,6 +11,7 @@ export function useBehavior(
   performing: boolean,
   measure: () => Bounds,
   layout: string,
+  visible: boolean,
 ) {
   const [pulse, setPulse] = useState({ id: '', sequence: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -32,19 +33,22 @@ export function useBehavior(
   const feedback = behavior?.feedback;
   const suppressed = performing || bound === '' || (action && action.kind !== 'pose');
   useEffect(() => {
-    if (!frame.current) return;
+    if (!visible || !frame.current) {
+      player.current?.dispose();
+      return;
+    }
     player.current ??= new BehaviorFeedback(frame.current);
     player.current.play(
       suppressed ? undefined : feedback,
       reduced,
       behavior?.id === 'drag' || behavior?.id === 'move' ? undefined : measure,
     );
-  }, [feedback, suppressed, pulse.sequence, reduced, layout]);
+  }, [feedback, suppressed, pulse.sequence, reduced, layout, visible]);
   useEffect(() => () => player.current?.dispose(), []);
   useEffect(() => {
     setPulse({ id: '', sequence: 0 });
     return () => clearTimeout(timer.current);
-  }, [skin?.id]);
+  }, [skin?.id, visible]);
   return {
     frame,
     reduced,

@@ -39,9 +39,13 @@ export class BehaviorFeedback {
   constructor(private readonly element: HTMLElement) {}
 
   play(feedback?: BehaviorPreset['feedback'], reducedMotion = false, measure?: () => Bounds): void {
+    if (reducedMotion) {
+      this.dispose();
+      return;
+    }
     const pose = getComputedStyle(this.element).transform;
     this.dispose();
-    if (reducedMotion) return;
+    if (!feedback && pose === 'none') return;
     if (feedback && measure) {
       const host = this.element.closest('.pet-anchor')?.getBoundingClientRect();
       if (host?.width && host.height) {
@@ -65,16 +69,22 @@ export class BehaviorFeedback {
         : feedback?.easing === 'out'
           ? 'ease-out'
           : 'ease-in-out';
-    const frames: Keyframe[] = feedback?.frames.map((frame) => ({
+    // Per-segment easing slows to a stop at each change of direction. Applying
+    // easing to the whole loop instead makes its midpoint the fastest part.
+    const frames: Keyframe[] = feedback?.frames.map((frame, index) => ({
       offset: frame.offset,
+      easing: index > 0 && easing === 'ease-out' ? 'ease-in-out' : easing,
       transform: `translate(${(frame.x ?? 0) * 100}%, ${(frame.y ?? 0) * 100}%) rotate(${frame.rotation ?? 0}deg) scale(${frame.scaleX ?? 1}, ${frame.scaleY ?? 1})`,
     })) ?? [{ transform: 'none' }];
     if (feedback && !feedback.loop) {
       this.animation = this.element.animate(
         frames.length === 1
-          ? [{ transform: pose }, { ...frames[0], offset: 1 }]
+          ? [
+              { transform: pose, easing },
+              { ...frames[0], offset: 1 },
+            ]
           : [{ ...frames[0], transform: pose }, ...frames.slice(1)],
-        { duration: feedback.durationMs, easing, fill: 'forwards' },
+        { duration: feedback.durationMs, fill: 'forwards' },
       );
       return;
     }
@@ -95,7 +105,6 @@ export class BehaviorFeedback {
         ? this.element.animate(frames, {
             duration: feedback.durationMs,
             iterations: Infinity,
-            easing,
           })
         : undefined;
     };

@@ -33,7 +33,7 @@ export function AppearancePanel({
   const [type, setType] = useState('all');
   const [confirm, setConfirm] = useState('');
   const removeButton = useRef<HTMLButtonElement>(null);
-  const sample = useBehavior(selected, [], !visible, () => fullModelBounds, 'preview');
+  const sample = useBehavior(selected, [], false, () => fullModelBounds, 'preview', visible);
   useEffect(() => setConfirm(''), [selected.id, visible]);
   const filtered = appearance.skins.filter((skin) => type === 'all' || skin.type === type);
   const cancelRemove = () => {

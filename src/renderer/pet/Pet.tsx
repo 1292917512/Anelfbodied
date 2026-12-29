@@ -68,6 +68,7 @@ export function Pet() {
     state.performing,
     pointer.bounds,
     [size.width, size.height, scale].join('/'),
+    companion.visible !== false,
   );
   const close = () => {
     setTyping(false);
