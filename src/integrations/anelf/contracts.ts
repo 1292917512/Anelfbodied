@@ -4,6 +4,7 @@ import type { ConnectionState } from '../../contracts/channel';
 
 export interface SettingsView extends Omit<ConnectionConfig, 'token'> {
   hasToken: boolean;
+  recovery?: 'invalid' | 'locked' | 'temporary';
 }
 export const configureConnectionSchema = z
   .object({

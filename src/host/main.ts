@@ -515,7 +515,7 @@ async function start(): Promise<void> {
     { mode: 0o600 },
   );
   log('ready', local.url);
-  if (existsSync(join(data, 'settings.json')))
+  if (!settings.view().recovery && existsSync(join(data, 'settings.json')))
     void connection.control('connect').catch((error) => log('connect-failed', String(error)));
   app.once('will-quit', () => log('quit'));
   if (process.env.EMBODIED_TEST) console.log(`EMBODIED_READY ${local.url}`);

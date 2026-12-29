@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -49,8 +49,9 @@ const services: ConnectionService[] = [];
 afterEach(async () => {
   await Promise.all(services.splice(0).map((service) => service.close()));
 });
-function fixture() {
+function fixture(initial?: string) {
   const file = join(mkdtempSync(join(tmpdir(), 'anelf-connection-')), 'settings.json');
+  if (initial !== undefined) writeFileSync(file, initial);
   const settings = new Settings(file, {
     available: () => true,
     encrypt: (text) => Buffer.from(text.split('').reverse().join('')),
@@ -62,6 +63,19 @@ function fixture() {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('does not auto-connect or silently overwrite a damaged configuration', async () => {
+    const { service, channel, file } = fixture('invalid');
+    const { revision, settings } = service.snapshot();
+    expect(settings.recovery).toBe('invalid');
+    await expect(service.control('connect')).rejects.toThrow('自动连接已暂停');
+    await expect(service.configure({ skillName: 'example' })).rejects.toThrow('频道地址');
+    expect(channel.connections).toBe(0);
+    expect(readFileSync(file, 'utf8')).toBe('invalid');
+    await service.configure({ baseUrl: settings.baseUrl, expectedRevision: revision });
+    expect(service.revision).not.toBe(revision);
+    expect(service.snapshot().settings.recovery).toBeUndefined();
+    expect(channel.connections).toBe(1);
+  });
   it('limits state sharing to the locally selected target and never exposes the installation id', async () => {
     const { service, settings } = fixture();
     expect(service.snapshot().settings.shareContext).toBe(false);

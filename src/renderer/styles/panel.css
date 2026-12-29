@@ -368,7 +368,8 @@
   width: 16px;
   height: 16px;
 }
-.configuration-conflict {
+.configuration-conflict,
+.connection-recovery {
   padding: 12px;
   border: 1px solid #dfc99c;
   border-radius: 12px;
@@ -377,6 +378,15 @@
 }
 .configuration-conflict p {
   margin-bottom: 8px;
+}
+.connection-recovery {
+  line-height: 1.6;
+  font-size: 12px;
+  margin-bottom: 10px;
+  color: #865925;
+}
+.connection-recovery p {
+  margin-top: 3px;
 }
 .mcp-tools {
   font-size: 11px;

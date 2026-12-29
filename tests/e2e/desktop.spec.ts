@@ -959,6 +959,10 @@ test('ViewerEX installed library renders every supported local model and switche
 
 test.beforeEach(async () => {
   data = await mkdtemp(join(tmpdir(), 'embodied-e2e-'));
+  const initial = test
+    .info()
+    .annotations.find((entry) => entry.type === 'initial-settings')?.description;
+  if (initial !== undefined) await writeFile(join(data, 'settings.json'), initial);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     EMBODIED_DATA_DIR: data,
@@ -1076,6 +1080,58 @@ const openSettings = async () => {
   await pet.getByRole('menuitem', { name: '连接设置', exact: true }).click();
   await expect(panel.getByLabel('频道地址')).toBeVisible();
 };
+
+test(
+  'starts offline and keeps the pet operable when a saved connection is unreadable',
+  { annotation: { type: 'initial-settings', description: '{invalid' } },
+  async () => {
+    await openSettings();
+    await expect(panel.locator('.connection-recovery')).toContainText('自动连接已暂停');
+    expect((await panel.evaluate(() => window.embodied.snapshot())).connection.status).toBe(
+      'offline',
+    );
+    expect(await readFile(join(data, 'settings.json'), 'utf8')).toBe('{invalid');
+    await panel.keyboard.press('Control+4');
+    await expect(panel.locator('.appearance-hero .model-status')).toHaveText('已就绪');
+    await panel.keyboard.press('Control+3');
+    await panel.evaluate(() =>
+      window.embodied.configure({ baseUrl: 'http://127.0.0.1:8091', connect: false }),
+    );
+    await expect(panel.locator('.connection-recovery')).toHaveCount(0);
+    const backup = (await readdir(data)).find((file) => file.endsWith('.bak'));
+    expect(await readFile(join(data, backup!), 'utf8')).toBe('{invalid');
+  },
+);
+
+test(
+  'requires a fresh decision when the channel token was held in memory only',
+  {
+    annotation: {
+      type: 'initial-settings',
+      description: JSON.stringify({
+        version: 1,
+        requiresToken: true,
+        connection: { baseUrl: 'http://127.0.0.1:8091', userId: 'previous', shareContext: true },
+      }),
+    },
+  },
+  async () => {
+    await openSettings();
+    await expect(panel.locator('.connection-recovery')).toContainText('仅在当次运行有效');
+    await expect(panel.getByLabel('向 Agent 同步桌宠状态')).not.toBeChecked();
+    await panel.getByRole('button', { name: '保存并连接' }).click();
+    await expect(panel.getByLabel('API Token', { exact: true })).toBeFocused();
+    await expect(panel.getByRole('alert')).toContainText('请重新填写');
+    await panel.getByLabel('不使用 Token', { exact: true }).check();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await panel.getByLabel('API Token', { exact: true }).fill('replacement');
+    await expect(panel.getByLabel('不使用 Token', { exact: true })).not.toBeChecked();
+    const snapshot = await panel.evaluate(() => window.embodied.snapshot());
+    expect(snapshot.settings.userId).toBe('previous');
+    expect(snapshot.connection.status).toBe('offline');
+    expect(snapshot.settings.hasToken).toBe(false);
+  },
+);
 
 test('reuses the current PNG opacity mask as the model moves', async () => {
   await probePointer();

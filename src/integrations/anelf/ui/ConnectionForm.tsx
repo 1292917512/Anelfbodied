@@ -37,6 +37,8 @@ export function ConnectionForm({
   const currentAddress = canonicalAddress(form.baseUrl);
   const differentHost = currentAddress !== baseline.settings.baseUrl;
   const hasToken = baseline.settings.hasToken && !differentHost;
+  const recovery = baseline.settings.recovery;
+  const needsToken = !differentHost && (recovery === 'locked' || recovery === 'temporary');
   const dirty = Boolean(
     form.token ||
     clearToken ||
@@ -87,6 +89,18 @@ export function ConnectionForm({
   const context = connected && !conflict && snapshot.connection.context;
   return (
     <section>
+      {recovery && (
+        <div className="connection-recovery" role="status">
+          <strong>自动连接已暂停</strong>
+          <p>
+            {recovery === 'invalid'
+              ? '原配置无法读取。请核对频道地址，保存时会在数据目录备份原文件。'
+              : recovery === 'locked'
+                ? '系统无法解密原 Token。请重新填写，或选择不使用 Token。'
+                : '上次的 Token 仅在当次运行有效。请重新填写，或选择不使用 Token。'}
+          </p>
+        </div>
+      )}
       {conflict && dirty && !submitting && (
         <div className="configuration-conflict" role="status">
           <p>连接配置已由其他入口更新，请载入最新配置后再编辑。</p>
@@ -104,7 +118,11 @@ export function ConnectionForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (pending || conflict || snapshot.connection.busy || connected) return;
-          const problem = fieldError(form);
+          const problem =
+            fieldError(form) ??
+            (needsToken && !form.token && !clearToken
+              ? { field: 'token' as const, message: '请重新填写 Token，或勾选「不使用 Token」。' }
+              : undefined);
           setIssue(problem);
           if (problem) {
             const input = event.currentTarget.elements.namedItem(problem.field) as HTMLInputElement;
@@ -180,6 +198,19 @@ export function ConnectionForm({
             />
           </label>
           {issue?.field === 'token' && warning}
+          {needsToken && (
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={clearToken}
+                onChange={(event) => {
+                  if (event.target.checked) update('token', '');
+                  setClearToken(event.target.checked);
+                }}
+              />
+              {recovery === 'locked' ? '不使用 Token 并移除原凭据' : '不使用 Token'}
+            </label>
+          )}
           <div className="context-choice">
             <label className="checkbox">
               <input

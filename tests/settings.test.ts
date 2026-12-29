@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Settings } from '../src/integrations/anelf/settings';
@@ -81,6 +81,72 @@ describe('connection settings', () => {
     expect(new Settings(file, codec).get().token).toBe('');
   });
 
+  it('backs up an unreadable file on the first explicit save and never on startup', () => {
+    const root = mkdtempSync(join(tmpdir(), 'embodied-settings-'));
+    const file = join(root, 'settings.json');
+    const codec = {
+      available: () => true,
+      encrypt: (value: string) => Buffer.from(value),
+      decrypt: (data: Buffer) => data.toString(),
+    };
+    writeFileSync(file, '{');
+    const settings = new Settings(file, codec);
+    expect(settings.view()).toMatchObject({
+      recovery: 'invalid',
+      hasToken: false,
+      shareContext: false,
+    });
+    expect(readdirSync(root)).toEqual(['settings.json']);
+    expect(() => settings.save({ baseUrl: 'bad' })).toThrow();
+    expect(readFileSync(file, 'utf8')).toBe('{');
+    settings.save(settings.get());
+    settings.save({ ...settings.get(), userId: 'recovered' });
+    expect(settings.view().recovery).toBeUndefined();
+    const backups = readdirSync(root).filter((item) => item.endsWith('.bak'));
+    expect(backups).toHaveLength(1);
+    expect(readFileSync(join(root, backups[0]!), 'utf8')).toBe('{');
+    expect(new Settings(file, codec).get().userId).toBe('recovered');
+  });
+
+  it('preserves locked credentials until explicitly replaced or cleared, without sending context', () => {
+    const root = mkdtempSync(join(tmpdir(), 'embodied-settings-'));
+    const file = join(root, 'settings.json');
+    const codec = {
+      available: () => true,
+      encrypt: (value: string) => Buffer.from(value),
+      decrypt: (data: Buffer) => {
+        if (data.toString() === 'foreign') throw new Error('sensitive codec details');
+        return data.toString();
+      },
+    };
+    const original = new Settings(file, codec);
+    original.save({
+      baseUrl: 'https://agent.example',
+      userId: 'custom',
+      shareContext: true,
+      token: 'foreign',
+    });
+    const raw = readFileSync(file, 'utf8');
+    const settings = new Settings(file, codec);
+    expect(settings.installation).toBe(original.installation);
+    expect(settings.view()).toMatchObject({
+      recovery: 'locked',
+      userId: 'custom',
+      hasToken: false,
+      shareContext: false,
+    });
+    expect(() => settings.save({ ...settings.get(), skillName: 'test' })).toThrow('重新输入');
+    expect(readFileSync(file, 'utf8')).toBe(raw);
+    settings.save({ ...settings.get(), token: 'new' });
+    expect(new Settings(file, codec).get().token).toBe('new');
+    writeFileSync(file, raw);
+    const cleared = new Settings(file, codec);
+    cleared.save({ ...cleared.get(), clearToken: true });
+    expect(new Settings(file, codec).view()).not.toHaveProperty('recovery');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).not.toHaveProperty('secret');
+    expect(readdirSync(root)).toEqual(['settings.json']);
+  });
+
   it('keeps credentials in memory when secure storage is unavailable', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'embodied-settings-')), 'settings.json');
     const settings = new Settings(file, {
@@ -100,5 +166,12 @@ describe('connection settings', () => {
     });
     expect(settings.get().token).toBe('session-only');
     expect(readFileSync(file, 'utf8')).not.toContain('session-only');
+    expect(
+      new Settings(file, {
+        available: () => false,
+        encrypt: () => Buffer.alloc(0),
+        decrypt: () => '',
+      }).view(),
+    ).toMatchObject({ recovery: 'temporary', hasToken: false });
   });
 });
