@@ -27,6 +27,7 @@ interface Context {
   sound: SoundPreferences;
   questions: PanelQuestions;
   apiUrl: string;
+  controlNotice?: string;
   dataDirectory: string;
   secureStorage: boolean;
   quitting(): boolean;
@@ -90,6 +91,7 @@ export function connectViews(context: Context) {
     agentBusy: controller.hasWork('external'),
     settings: settings.view(),
     apiUrl: context.apiUrl,
+    controlNotice: context.controlNotice,
     petViewport: viewport(),
     dataDirectory: context.dataDirectory,
     update: updater.snapshot(),

@@ -35,6 +35,17 @@ export function SettingsPanel({
           MCP / 消息协议
         </button>
       </div>
+      {snapshot.controlNotice && (
+        <div className="connection-recovery" role="status">
+          <strong>本机 MCP 配置有变化</strong>
+          <p>{snapshot.controlNotice}</p>
+          {source !== 'mcp' && (
+            <button type="button" onClick={() => setSource('mcp')}>
+              查看当前配置
+            </button>
+          )}
+        </div>
+      )}
       <div hidden={source !== 'anelf'}>
         <ConnectionForm
           active={active && snapshot.visible && source === 'anelf'}

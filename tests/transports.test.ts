@@ -18,6 +18,23 @@ afterEach(async () => {
   local = undefined;
 });
 describe('HTTP and real MCP transport', () => {
+  it('keeps the first control listener available when another instance cannot bind its port', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'pet-port-')), 'journal.json');
+    controller = new Controller(
+      { execute: async () => ({ outcome: 'completed' }) },
+      new Journal(file),
+    );
+    local = await startServer(controller, token);
+    await expect(
+      startServer(controller, token, Number(new URL(local.url).port)),
+    ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    const response = await fetch(local.url + '/v1/capabilities', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    expect(response.ok).toBe(true);
+    await response.json();
+  });
+
   it('accepts a single-call MCP batch, reuses its deadline across restarts and leaves HTTP strict', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'pet-deadline-')), 'journal.json');
     const input = {

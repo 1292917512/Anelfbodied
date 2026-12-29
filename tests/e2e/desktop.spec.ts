@@ -992,6 +992,7 @@ test.beforeEach(async () => {
   for (const { type, description } of test.info().annotations) {
     if (type === 'initial-settings' && description)
       await writeFile(join(data, 'settings.json'), description);
+    if (type === 'invalid-control-token') await writeFile(join(data, 'control-token'), 'broken');
     if (type === 'initial-placement' && description)
       await writeFile(join(data, 'placement.json'), description);
   }
@@ -1112,6 +1113,26 @@ const openSettings = async () => {
   await pet.getByRole('menuitem', { name: '连接设置', exact: true }).click();
   await expect(panel.getByLabel('频道地址')).toBeVisible();
 };
+
+test(
+  'recovers a truncated control token without disclosing its replacement in a notice',
+  {
+    annotation: { type: 'invalid-control-token' },
+  },
+  async () => {
+    await openSettings();
+    const recovery = panel.locator('.connection-recovery');
+    await expect(recovery).toContainText('已生成新凭据');
+    await recovery.getByRole('button', { name: '查看当前配置' }).click();
+    await expect(panel.getByLabel('本机 MCP 地址')).toHaveValue(connection.url + '/mcp');
+    expect(connection.token).toMatch(/^[a-f0-9]{64}$/);
+    expect((await request('/v1/capabilities')).ok).toBe(true);
+    expect(JSON.stringify(await panel.evaluate(() => window.embodied.snapshot()))).not.toContain(
+      connection.token,
+    );
+    expect(await readFile(join(data, 'logs/runtime.log'), 'utf8')).not.toContain(connection.token);
+  },
+);
 
 test(
   'starts offline and keeps the pet operable when a saved connection is unreadable',

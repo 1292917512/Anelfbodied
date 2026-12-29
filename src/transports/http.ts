@@ -91,6 +91,10 @@ export async function startServer(
       server.off('error', reject);
       resolve();
     });
+  }).catch(async (error: unknown) => {
+    // No client can have connected, but the MCP session reaper is already running.
+    await closeMcp();
+    throw error;
   });
   const address = server.address();
   if (!address || typeof address === 'string')

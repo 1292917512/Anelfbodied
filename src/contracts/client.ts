@@ -53,6 +53,7 @@ export interface Snapshot {
   conversationKey: string;
   connectionUpdating: boolean;
   apiUrl: string;
+  controlNotice?: string;
   secureStorage: boolean;
   appearance: Appearance;
   behaviors: BehaviorSettings;

@@ -12,10 +12,10 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from 'electron';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { bindControl, controlNotice, localCredential, publishConnection } from './local-control';
 import { petDragSchema, petPlacementSchema, pointerRegionsSchema } from '../contracts/pointer';
 import { z } from 'zod';
 import { Controller } from '../runtime/controller';
@@ -194,11 +194,7 @@ async function start(): Promise<void> {
     controller.models.unavailable('Renderer process exited'),
   );
   petContents.on('did-start-loading', activateModel);
-  const tokenFile = join(data, 'control-token');
-  const apiToken = existsSync(tokenFile)
-    ? readFileSync(tokenFile, 'utf8').trim()
-    : randomBytes(32).toString('hex');
-  writeFileSync(tokenFile, apiToken, { mode: 0o600 });
+  const { token: apiToken, replaced } = localCredential(data);
   const anelf = new AnelfClient(
     controller,
     fetch,
@@ -221,13 +217,11 @@ async function start(): Promise<void> {
   pet.on('show', syncContext);
   pet.on('hide', syncContext);
   const connection = new ConnectionService(settings, anelf);
-  const port = z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(65535)
-    .parse(process.env.EMBODIED_PORT ?? 46187);
-  const local = await startServer(controller, apiToken, port, [anelfMcp(connection)]);
+  const { local, fallback } = await bindControl(process.env.EMBODIED_PORT, (port) =>
+    startServer(controller, apiToken, port, [anelfMcp(connection)]),
+  );
+  const notice = controlNotice(replaced, fallback);
+  if (notice) log('control-recovery', notice);
   const views = connectViews({
     panel,
     pet,
@@ -242,6 +236,7 @@ async function start(): Promise<void> {
     sound,
     questions,
     apiUrl: local.url,
+    controlNotice: notice,
     dataDirectory: storage.data,
     secureStorage:
       safeStorage.isEncryptionAvailable() &&
@@ -592,11 +587,7 @@ async function start(): Promise<void> {
       }
     })();
   });
-  writeFileSync(
-    join(data, 'connection.json'),
-    JSON.stringify({ url: local.url, token: apiToken }),
-    { mode: 0o600 },
-  );
+  publishConnection(data, local.url, apiToken);
   log('ready', local.url);
   if (!settings.view().recovery && existsSync(join(data, 'settings.json')))
     void connection.control('connect').catch((error) => log('connect-failed', String(error)));
