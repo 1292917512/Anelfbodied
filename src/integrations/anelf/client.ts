@@ -17,6 +17,7 @@ import type { LocalControlConnection } from '../../shared/mcp-configuration';
 
 interface Turn {
   id: string;
+  session: string;
   runId?: string;
   scope: 'opening' | 'message' | 'session';
   abort: AbortController;
@@ -24,6 +25,7 @@ interface Turn {
   gap?: boolean;
   lost?: boolean;
 }
+type ReplyScope = { session: string; stopped: boolean };
 
 function replyPreview(text: string): string {
   return text.length > 4000 ? '…' + text.slice(-3999) : text;
@@ -38,6 +40,9 @@ export class AnelfClient extends EventEmitter {
   private context?: SessionContext;
   private generation = 0;
   private turn?: Turn;
+  // A terminal event can precede the same reply on the long-lived session stream.
+  private readonly recentTurns = new Map<string, ReplyScope>();
+  private readonly recentReplies = new Set<string>();
   private bubble?: { owner: string; id: string };
   private messageStreams?: boolean;
   private refreshing?: AbortController;
@@ -61,6 +66,8 @@ export class AnelfClient extends EventEmitter {
     return structuredClone(this.state);
   }
   clearConversation(): void {
+    this.recentTurns.clear();
+    this.recentReplies.clear();
     this.state.messages = [];
     this.state.draft = '';
     this.state.detail = '';
@@ -175,7 +182,12 @@ export class AnelfClient extends EventEmitter {
     if (!text.trim() || text.length > 16000) throw new Error('消息不能为空，最多 16000 字');
     void this.dismissReply();
     this.state.session = randomUUID();
-    const turn: Turn = { id: randomUUID(), scope: 'opening', abort: new AbortController() };
+    const turn: Turn = {
+      id: randomUUID(),
+      session: this.state.session,
+      scope: 'opening',
+      abort: new AbortController(),
+    };
     this.turn = turn;
     const generation = this.generation;
     if (this.state.turnError || this.stopped) this.state.detail = '';
@@ -233,7 +245,15 @@ export class AnelfClient extends EventEmitter {
     throw new Error(this.state.detail);
   }
   private finishTurn(detail = ''): void {
-    this.turn?.abort.abort();
+    if (this.turn) {
+      const { session, id, runId, abort } = this.turn;
+      const identity = { session, stopped: this.stopped };
+      this.recentTurns.set('message:' + id, identity);
+      if (runId) this.recentTurns.set('run:' + runId, identity);
+      while (this.recentTurns.size > historyLimit * 2)
+        this.recentTurns.delete(this.recentTurns.keys().next().value!);
+      abort.abort();
+    }
     this.turn = undefined;
     this.state.busy = false;
     this.state.draft = '';
@@ -278,17 +298,19 @@ export class AnelfClient extends EventEmitter {
     );
   }
   async stop(signal?: AbortSignal): Promise<void> {
+    // Stopping local work while idle must not mute the next proactive message.
+    if (!this.turn) return this.dismissReply();
     const session = this.state.session;
     this.bubble = undefined;
     const turn = this.turn;
     this.stopped = true;
     this.state.session = randomUUID();
-    if (turn && !turn.submission) {
+    if (!turn.submission) {
       this.finishTurn('已取消发送');
       this.notify();
     }
     await this.controller.cancel(this.owner(), { session });
-    if (!turn || this.turn !== turn) return;
+    if (this.turn !== turn) return;
     this.state.detail = '本地动作已停止，等待 Anelf 收束';
     this.notify();
     // A queued message is not stoppable until the server has accepted its POST.
@@ -499,11 +521,15 @@ export class AnelfClient extends EventEmitter {
     } catch {
       return;
     }
-    if (!frame || typeof frame !== 'object') return;
+    if (!frame || typeof frame.type !== 'string') return;
     if (typeof frame.session_id === 'string' && frame.session_id !== this.config?.sessionId) return;
     if (turn?.lost && (!turn.runId || frame.turn_id !== turn.runId)) return;
     if (turn?.runId && frame.turn_id && frame.turn_id !== turn.runId) return;
     if (turn && frame.message_id && frame.message_id !== turn.id) return;
+    const runId = typeof frame.turn_id === 'string' ? frame.turn_id : '';
+    const messageId = typeof frame.message_id === 'string' ? frame.message_id : '';
+    if (runId.length > 1024 || messageId.length > 1024) return;
+    if (turn && !source && runId && this.recentTurns.has('run:' + runId)) return;
     if (frame.type === 'resync') {
       if (!turn) this.reconcileHistory(generation);
       else {
@@ -514,18 +540,14 @@ export class AnelfClient extends EventEmitter {
       }
       return;
     }
+    if (turn && runId && ['turn_started', 'delta', 'reply', 'turn_end'].includes(frame.type))
+      turn.runId = runId;
     if (frame.type === 'reply' && typeof frame.content === 'string') {
       if (turn) this.state.draft = '';
-      this.reply(frame.content);
+      this.reply(frame.content, this.replyScope(messageId, runId));
       return;
     }
     if (!turn) return;
-    if (
-      (frame.type === 'turn_started' || frame.type === 'delta') &&
-      typeof frame.turn_id === 'string' &&
-      frame.turn_id
-    )
-      turn.runId = frame.turn_id;
     if (frame.type === 'delta' && !frame.reasoning && typeof frame.delta === 'string') {
       if (this.stopped || turn.gap) return;
       this.state.draft = (this.state.draft + frame.delta).slice(-16000);
@@ -541,14 +563,29 @@ export class AnelfClient extends EventEmitter {
       if (turn.gap || turn.lost) this.reconcileHistory(generation);
     }
   }
-  private reply(text: string): void {
+  private replyScope(messageId: string, runId: string): ReplyScope {
+    if (this.turn) return { session: this.turn.session, stopped: this.stopped };
+    const prior =
+      this.recentTurns.get('message:' + messageId) ?? this.recentTurns.get('run:' + runId);
+    if (prior) return prior;
+    // Independent notifications may have identical text. Anonymous legacy replies stay
+    // scoped to the current local session because there is no way to disambiguate a replay.
+    if (runId) return { session: 'run:' + runId, stopped: false };
+    if (messageId) return { session: 'message:' + messageId, stopped: false };
+    return { session: this.state.session, stopped: this.stopped };
+  }
+  private reply(text: string, { session, stopped }: ReplyScope): void {
     const digest = createHash('sha256')
-      .update(this.state.session + text)
+      .update(JSON.stringify([session, text]))
       .digest('hex')
       .slice(0, 24);
     const id = `reply-${digest}`;
+    if (this.recentReplies.has(id)) return;
+    this.recentReplies.add(id);
+    if (this.recentReplies.size > historyLimit)
+      this.recentReplies.delete(this.recentReplies.values().next().value!);
     this.addLine(id, 'assistant', text);
-    if (this.stopped) return;
+    if (stopped) return;
     try {
       const owner = this.owner();
       if (!this.controller.get(owner, id)) {

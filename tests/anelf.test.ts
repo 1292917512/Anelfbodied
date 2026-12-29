@@ -459,6 +459,70 @@ describe('Anelf HTTP channel adapter', () => {
     expect(f.requests.at(-1)?.data.skills).toEqual(['anelfbodied-control']);
   });
 
+  it('continues to present unsolicited replies after stopping only local work', async () => {
+    const spoken: string[] = [];
+    const f = await fixture({
+      execute: async (action) => {
+        if (action.action === 'say') spoken.push(action.text);
+        return { outcome: 'completed' };
+      },
+    });
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    await f.client.stop();
+    f.frame({ type: 'reply', content: '稍后提醒' });
+    await expect.poll(() => f.client.snapshot().messages.length).toBe(1);
+    expect(spoken).toEqual(['稍后提醒']);
+    expect(f.requests).toEqual([]);
+  });
+
+  it('distinguishes matching reminders, hides delayed duplicates and mutes only the stopped run', async () => {
+    const spoken: string[] = [];
+    const f = await fixture({
+      execute: async (action) => {
+        if (action.action === 'say') spoken.push(action.text);
+        return { outcome: 'completed' };
+      },
+    });
+    f.state.supportsMessageStreams = true;
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    f.frame({ type: 'reply', turn_id: 'first', content: '休息一下' });
+    await expect.poll(() => spoken.length).toBe(1);
+    f.frame({ type: 'reply', turn_id: 'first', content: '休息一下' });
+    f.frame({ type: 'reply', turn_id: 'second', content: '休息一下' });
+    f.frame({ type: 'reply', message_id: 'third', content: '同一条通知' });
+    await expect.poll(() => spoken.at(-1)).toBe('同一条通知');
+    expect(spoken).toEqual(['休息一下', '休息一下', '同一条通知']);
+    await f.client.send('查看');
+    const id = f.state.messageSubscriptions[0];
+    f.messageFrame({ type: 'turn_started', turn_id: 'current' });
+    f.messageFrame({ type: 'reply', content: '新消息' });
+    f.messageFrame({ type: 'turn_end', turn_id: 'current' });
+    await expect.poll(() => f.client.snapshot().busy).toBe(false);
+    f.frame({ type: 'reply', message_id: id, content: '新消息' });
+    f.frame({ type: 'reply', turn_id: 'current', content: '新消息' });
+    f.frame({ type: 'reply', message_id: 'fourth', content: '同一条通知' });
+    await expect.poll(() => spoken.at(-1)).toBe('同一条通知');
+    expect(f.client.snapshot().messages.map((row) => row.text)).toEqual([
+      '休息一下',
+      '休息一下',
+      '同一条通知',
+      '查看',
+      '新消息',
+      '同一条通知',
+    ]);
+    await f.client.send('停止');
+    f.messageFrame({ type: 'delta', turn_id: 'cancelled', delta: '准备' });
+    await expect.poll(() => f.client.snapshot().draft).toBe('准备');
+    await f.client.stop();
+    f.frame({ type: 'reply', turn_id: 'cancelled', content: '已取消的迟到消息' });
+    f.frame({ type: 'reply', turn_id: 'fresh', content: '新通知' });
+    await expect.poll(() => f.client.snapshot().messages.at(-1)?.text).toBe('新通知');
+    expect(spoken).not.toContain('已取消的迟到消息');
+    expect(spoken.at(-1)).toBe('新通知');
+  });
+
   it('targets the observed Anelf run, cancels local work and rejects late replies after stopping', async () => {
     let calls = 0;
     const f = await fixture({
