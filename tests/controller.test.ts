@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +108,53 @@ describe('shared controller', () => {
     expect(receipt?.results).toHaveLength(2);
     expect(receipt?.status).toBe('cancelled');
   });
+  it('releases a queued batch at its own deadline without interrupting a long question', async () => {
+    vi.useFakeTimers();
+    const driver = new Driver(),
+      controller = new Controller(driver, new Journal());
+    try {
+      controller.submit('one', {
+        ...command('question'),
+        commands: [{ action: 'ask', question: '继续吗？' }],
+      });
+      controller.submit('one', { ...command('short'), expiresAt: Date.now() + 200 });
+      controller.submit('one', command('next'));
+      await vi.advanceTimersByTimeAsync(201);
+      expect(controller.get('one', 'short')).toMatchObject({
+        status: 'cancelled',
+        detail: 'Command expired in queue',
+        completed: 0,
+        results: [],
+      });
+      expect(controller.get('one', 'question')?.status).toBe('running');
+      expect(controller.get('one', 'next')?.status).toBe('accepted');
+      driver.resolve?.({ outcome: 'completed', answer: '好' });
+      await controller.wait('one', 'question');
+      expect(driver.calls).toBe(2);
+      expect(controller.get('one', 'next')?.status).toBe('running');
+      await controller.close();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await controller.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not fence the whole session when a cancellation also specifies an id', async () => {
+    const controller = new Controller(new Driver(), new Journal());
+    try {
+      controller.submit('one', command('active'));
+      expect(await controller.cancel('one', { id: 'missing', session: 'session' })).toEqual([]);
+      controller.submit('one', command('queued'));
+      const result = await controller.cancel('one', { id: 'queued', session: 'session' });
+      expect(result.map(({ id }) => id)).toEqual(['queued']);
+      expect(controller.submit('one', command('next')).status).toBe('accepted');
+      expect(controller.get('one', 'active')?.status).toBe('running');
+    } finally {
+      await controller.close();
+    }
+  });
+
   it('rejects stale messages and bounds queue capacity', async () => {
     const controller = new Controller(new Driver(), new Journal());
     expect(() =>
@@ -142,7 +189,10 @@ describe('shared controller', () => {
   it('cancels an expired action at its deadline', async () => {
     const controller = new Controller(new Driver(), new Journal());
     controller.submit('one', { ...command('deadline'), expiresAt: Date.now() + 40 });
-    expect((await controller.wait('one', 'deadline')).status).toBe('cancelled');
+    expect(await controller.wait('one', 'deadline')).toMatchObject({
+      status: 'cancelled',
+      detail: 'Command deadline exceeded',
+    });
   });
   it('stops queued actions after a storage failure and exposes uncertainty consistently', async () => {
     const driver = new Driver();

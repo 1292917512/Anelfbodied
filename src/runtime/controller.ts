@@ -20,6 +20,7 @@ interface Job {
   hash: string;
   receipt: Receipt;
   abort: AbortController;
+  deadline?: ReturnType<typeof setTimeout>;
   done: Promise<Receipt>;
   resolve: (receipt: Receipt) => void;
 }
@@ -101,6 +102,13 @@ export class Controller extends EventEmitter implements ControlService {
     });
     this.jobs.set(recordKey(owner, command.id), job);
     this.queue.push(job);
+    // A short-lived command must leave the queue even if the current action
+    // is waiting for a human answer for much longer.
+    job.deadline = setTimeout(() => {
+      if (job.receipt.status === 'accepted')
+        this.finish(job, 'cancelled', 'Command expired in queue');
+      else job.abort.abort('Command deadline exceeded');
+    }, command.expiresAt - this.now());
     this.emit('receipt', structuredClone(receipt), owner);
     void this.drain();
     return structuredClone(receipt);
@@ -134,7 +142,7 @@ export class Controller extends EventEmitter implements ControlService {
   async cancel(owner: string, target: Cancel): Promise<Receipt[]> {
     let failure: unknown;
     try {
-      if (target.session) this.journal.fence(owner, target.session);
+      if (target.session && !target.id) this.journal.fence(owner, target.session);
     } catch (error) {
       this.closed = true;
       failure = error;
@@ -175,7 +183,10 @@ export class Controller extends EventEmitter implements ControlService {
   }
   private finish(job: Job, status: Receipt['status'], detail?: string): void {
     if (terminal(job.receipt)) return;
+    clearTimeout(job.deadline);
     job.receipt.status = status;
+    if (status === 'cancelled' && job.abort.signal.reason === 'Command deadline exceeded')
+      detail = 'Command deadline exceeded';
     if (detail) job.receipt.detail = detail.slice(0, 500);
     try {
       this.publish(job);
@@ -201,12 +212,10 @@ export class Controller extends EventEmitter implements ControlService {
           this.finish(job, 'cancelled', 'Client stopped accepting work');
           continue;
         }
-        const remaining = job.command.expiresAt - this.now();
-        if (remaining <= 0) {
+        if (job.command.expiresAt <= this.now()) {
           this.finish(job, 'cancelled', 'Command expired in queue');
           continue;
         }
-        const deadline = setTimeout(() => job?.abort.abort('Command deadline exceeded'), remaining);
         try {
           job.receipt.status = 'running';
           this.publish(job);
@@ -233,8 +242,6 @@ export class Controller extends EventEmitter implements ControlService {
           this.finish(job, job.receipt.completed === job.receipt.total ? 'completed' : 'cancelled');
         } catch (error) {
           this.finish(job, 'unknown', error instanceof Error ? error.message : 'Execution failed');
-        } finally {
-          clearTimeout(deadline);
         }
       }
     } finally {
