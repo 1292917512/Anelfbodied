@@ -48,7 +48,8 @@ const bridge: DesktopBridge = {
   focusPet: (focus) => ipcRenderer.send('pet:focus', focus),
   companion: () => ipcRenderer.invoke('pet:snapshot'),
   onCompanion: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: CompanionState) => callback(state);
+    const handler = (_event: Electron.IpcRendererEvent, state: Partial<CompanionState>) =>
+      callback(state);
     ipcRenderer.on('pet:state', handler);
     return () => ipcRenderer.removeListener('pet:state', handler);
   },
@@ -77,8 +78,10 @@ const bridge: DesktopBridge = {
     ipcRenderer.on('pet:order', handler);
     return () => ipcRenderer.removeListener('pet:order', handler);
   },
+  watchReceipts: (enabled) => ipcRenderer.send('app:watch-receipts', enabled),
   onState: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: Snapshot) => callback(state);
+    const handler = (_event: Electron.IpcRendererEvent, state: Partial<Snapshot>) =>
+      callback(state);
     ipcRenderer.on('app:state', handler);
     return () => ipcRenderer.removeListener('app:state', handler);
   },

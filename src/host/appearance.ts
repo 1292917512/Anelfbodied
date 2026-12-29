@@ -30,19 +30,18 @@ export function registerAppearance(
     const skin = skins.current().skin;
     context.behaviors.update(skin, input);
     context.bindingsChanged(context.behaviors.resolve(skin).bindings);
-    publish();
   });
   const select = (skinId: string) => {
     skins.select({ skinId, scale: skins.current().scale });
     activate();
-    publish();
   };
   handle('app:appearance', (input) => {
     const previous = skins.current().skin.id;
     skins.select(input);
-    if (previous !== skins.current().skin.id) activate();
-    scale(skins.current().scale);
-    publish();
+    const current = skins.current();
+    scale(current.scale);
+    if (previous !== current.skin.id) activate();
+    else publish();
   });
   handle('app:import-skin', async () => {
     const picked = await dialog.showOpenDialog(panel, {
@@ -104,7 +103,7 @@ export function registerAppearance(
     skins.remove(id);
     context.behaviors.remove(id);
     if (previous !== skins.current().skin.id) activate();
-    publish();
+    else publish();
   });
   handle('app:model-library', async (input) => {
     const request = z

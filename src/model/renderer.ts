@@ -2,6 +2,8 @@ import type { Skin } from './schema';
 import type { HitMask } from './hit-mask';
 
 export interface ModelInstance {
+  /** Suspend frame production without dropping the active command or model. */
+  setVisible?(visible: boolean): void;
   /** Optional normalized gaze, with positive Y pointing up. */
   look?(x: number, y: number): boolean;
   hitMask(): HitMask | undefined;

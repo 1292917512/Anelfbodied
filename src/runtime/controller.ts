@@ -113,7 +113,11 @@ export class Controller extends EventEmitter implements ControlService {
     return this.journal.list(owner);
   }
   get active(): boolean {
-    for (const job of this.jobs.values()) if (!terminal(job.receipt)) return true;
+    return this.hasWork();
+  }
+  hasWork(owner?: string): boolean {
+    for (const job of this.jobs.values())
+      if ((!owner || job.owner === owner) && !terminal(job.receipt)) return true;
     return false;
   }
   /** Report only the current action kind. Its content remains with the submitting owner. */

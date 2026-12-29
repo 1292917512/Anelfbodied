@@ -13,6 +13,7 @@ import type { CompanionState, PanelView } from '../../contracts/client';
 import { usePetGestures } from './usePetGestures';
 import { usePointerRegions } from './usePointerRegions';
 import { useBehavior } from './useBehavior';
+import { observeState } from '../observe-state';
 import { PetBubble } from './PetBubble';
 import { PetWheel } from './wheel/PetWheel';
 import { wheelPosition } from './wheel/layout';
@@ -176,18 +177,20 @@ export function Pet() {
       }
       runtime.dispatch(order);
     });
-    let received = false;
-    const offState = window.embodied.onCompanion((next) => {
-      received = true;
-      setCompanion(next);
-    });
-    const offPreview = window.embodied.onScalePreview(setScalePreview);
-    const offDraft = window.embodied.onDraft((draft) =>
-      setCompanion((previous) => (previous.draft === draft ? previous : { ...previous, draft })),
+    const offState = observeState<CompanionState>(
+      window.embodied.companion,
+      (change) => {
+        const offCompanion = window.embodied.onCompanion(change);
+        const offDraft = window.embodied.onDraft((draft) => change({ draft }));
+        return () => {
+          offCompanion();
+          offDraft();
+        };
+      },
+      setCompanion,
+      () => setNotice('桌宠状态未加载，请重新打开应用'),
     );
-    void window.embodied.companion().then((initial) => {
-      if (!received) setCompanion(initial);
-    });
+    const offPreview = window.embodied.onScalePreview(setScalePreview);
     window.embodied.ready();
     return () => {
       window.removeEventListener('resize', resize);
@@ -197,10 +200,17 @@ export function Pet() {
       off();
       offState();
       offPreview();
-      offDraft();
       runtime.dispose();
     };
   }, []);
+  useEffect(() => {
+    const visible = companion.visible !== false;
+    model.current?.setVisible(visible);
+    if (!visible) {
+      setTyping(false);
+      setWheel(false);
+    }
+  }, [companion.visible]);
   useEffect(() => {
     model.current?.look(0, 0);
     if (lookLayer.current) lookLayer.current.style.rotate = '';
@@ -313,6 +323,7 @@ export function Pet() {
                   sequence={behavior.sequence}
                   session={(session) => {
                     model.current = session;
+                    session?.setVisible(companion.visible !== false);
                   }}
                   status={(status, detail) =>
                     window.embodied.modelStatus({

@@ -6,6 +6,7 @@ import { waitFor } from './renderer';
 /** Owns one model activation and restores ambient behavior after each command. */
 export class ModelSession {
   private instance?: ModelInstance;
+  private visible = true;
   private lifetime = new AbortController();
   private ambientAbort?: AbortController;
   private command?: AbortController;
@@ -27,6 +28,11 @@ export class ModelSession {
   hitMask() {
     return this.lifetime.signal.aborted || this.error ? undefined : this.instance?.hitMask();
   }
+  setVisible(visible: boolean) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.instance?.setVisible?.(visible);
+  }
   look(x: number, y: number): boolean {
     return !this.lifetime.signal.aborted && !this.error && !!this.instance?.look?.(x, y);
   }
@@ -40,6 +46,7 @@ export class ModelSession {
       throw this.error;
     }
     this.instance = instance;
+    if (!this.visible) instance.setVisible?.(false);
     await this.ambient(this.behavior);
   }
   async ambient(behavior: string, restart = false): Promise<void> {

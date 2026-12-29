@@ -310,8 +310,9 @@ export const live2dRenderer: ModelRenderer = {
       const tick = () => {
         try {
           const now = performance.now();
-          if (!interactive && (!visible || now - last < 31)) {
-            if (visible) frame = requestAnimationFrame(tick);
+          if (!visible || disposed) return;
+          if (!interactive && now - last < 31) {
+            frame = requestAnimationFrame(tick);
             return;
           }
           resolution.update();
@@ -324,17 +325,24 @@ export const live2dRenderer: ModelRenderer = {
         }
       };
       frame = requestAnimationFrame(tick);
+      const setVisible = (value: boolean) => {
+        if (disposed || visible === value) return;
+        visible = value;
+        cancelAnimationFrame(frame);
+        if (visible) {
+          last = performance.now();
+          frame = requestAnimationFrame(tick);
+        }
+      };
       if (!interactive) {
         observer = new IntersectionObserver(([entry]) => {
-          if (disposed || !entry || visible === entry.isIntersecting) return;
-          visible = entry.isIntersecting;
-          cancelAnimationFrame(frame);
-          if (visible) frame = requestAnimationFrame(tick);
+          if (entry) setVisible(entry.isIntersecting);
         });
         observer.observe(host);
       }
       signal.throwIfAborted();
       return {
+        setVisible,
         look: (x, y) => actor.look(x, y),
         hitMask: () => {
           requestedAt = performance.now();

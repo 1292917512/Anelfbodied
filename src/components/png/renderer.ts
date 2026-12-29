@@ -22,9 +22,10 @@ export const pngRenderer: ModelRenderer = {
     let mask: HitMask | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     let resume: (() => void) | undefined;
+    let visible = true;
     const visibility = () => {
       clearInterval(timer);
-      if (!document.hidden) resume?.();
+      if (visible && !document.hidden) resume?.();
     };
     document.addEventListener('visibilitychange', visibility);
     let sequence = 0;
@@ -103,7 +104,7 @@ export const pngRenderer: ModelRenderer = {
           tick();
           timer = setInterval(tick, 1000 / sprite.fps);
         };
-        if (!document.hidden) resume();
+        if (visible && !document.hidden) resume();
       }
     };
     try {
@@ -111,6 +112,10 @@ export const pngRenderer: ModelRenderer = {
       await play(first, signal);
       signal.throwIfAborted();
       return {
+        setVisible(value) {
+          visible = value;
+          visibility();
+        },
         hitMask: () => mask,
         play,
         stop,

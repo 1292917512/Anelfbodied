@@ -13,22 +13,25 @@ export class ModelRegistry extends EventEmitter {
     >,
   ): void {
     this.state = { ...structuredClone(model), revision: randomUUID(), status: 'loading' };
-    this.emit('change');
+    this.emit('change', 'activation');
   }
   snapshot(): ModelCapabilities | undefined {
     return this.state && structuredClone(this.state);
   }
+  get revision(): string | undefined {
+    return this.state?.revision;
+  }
   bindings(bindings: Record<string, string>): void {
     if (!this.state) return;
     this.state = { ...this.state, bindings: { ...bindings } };
-    this.emit('change');
+    this.emit('change', 'bindings');
   }
   status(input: unknown): void {
     const update = modelStatusSchema.parse(input);
     if (!this.state || update.revision !== this.state.revision) return;
     if (this.state.status === update.status && this.state.detail === update.detail) return;
-    this.state = { ...this.state, ...update };
-    this.emit('change');
+    this.state = { ...this.state, ...update, detail: update.detail };
+    this.emit('change', 'status');
   }
   unavailable(detail: string): void {
     if (this.state) this.status({ revision: this.state.revision, status: 'error', detail });

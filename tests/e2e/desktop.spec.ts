@@ -1093,6 +1093,71 @@ test('single click opens a wheel and double-click opens only a compact input bub
   await panel.screenshot({ path: 'test-results/compact-panel.png', fullPage: true });
 });
 
+test('updates only active views and resynchronizes receipts after hiding and reloading', async () => {
+  await openSettings();
+  await panel.evaluate(() => {
+    const seen: string[][] = [];
+    Reflect.set(window, 'patchKeys', seen);
+    window.embodied.onState((change) => seen.push(Object.keys(change)));
+  });
+  const keys = () => panel.evaluate(() => Reflect.get(window, 'patchKeys') as string[][]);
+  const run = async (id: string) => {
+    await request(
+      '/v1/commands',
+      command(id, [{ action: 'emote', name: 'happy', durationMs: 100 }]),
+    );
+    await expect
+      .poll(async () => (await (await request('/v1/receipts/' + id)).json()).status)
+      .toBe('completed');
+  };
+  await run('closed');
+  await expect.poll(async () => (await keys()).flat().includes('agentBusy')).toBe(true);
+  expect((await keys()).flat()).not.toContain('receipts');
+  await panel.keyboard.press('Control+2');
+  await expect(panel.locator('.receipt[data-status=completed]')).toHaveCount(1);
+  await run('open');
+  await expect(panel.locator('.receipt[data-status=completed]')).toHaveCount(2);
+  const events = (await keys()).flat();
+  expect(events).toContain('receipts');
+  expect(events).not.toContain('appearance');
+  expect(events).not.toContain('connection');
+  await panel.keyboard.press('Escape');
+  await expect
+    .poll(() => panel.evaluate(async () => (await window.embodied.snapshot()).visible))
+    .toBe(false);
+  await expect.poll(async () => (await keys()).flat()).toContain('visible');
+  const before = await keys();
+  await run('hidden');
+  expect(await keys()).toEqual(before);
+  await pet.evaluate(() => window.embodied.showPanel('receipts'));
+  await expect(panel.locator('.receipt[data-status=completed]')).toHaveCount(3);
+  await panel.reload();
+  await panel.getByRole('button', { name: '执行回执' }).click();
+  await expect(panel.locator('.receipt[data-status=completed]')).toHaveCount(3);
+  await run('restored');
+  await expect(panel.locator('.receipt[data-status=completed]')).toHaveCount(4);
+  await panel.keyboard.press('Control+4');
+  await expect(panel.locator('.skin-preview .model-view')).toHaveCount(1);
+  await panel.keyboard.press('Escape');
+  await expect(panel.locator('.skin-preview .model-view')).toHaveCount(0);
+  await pet.evaluate(() => window.embodied.showPanel('appearance'));
+  await expect(panel.locator('.skin-preview .model-view')).toHaveAttribute(
+    'data-model-status',
+    'ready',
+  );
+  await panel.keyboard.press('Control+3');
+  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  await panel.locator('.mcp-details summary').click();
+  await panel.getByRole('button', { name: '显示', exact: true }).click();
+  const token = panel.getByLabel('控制 Token', { exact: true });
+  await expect(token).toHaveAttribute('type', 'text');
+  await panel.keyboard.press('Escape');
+  await expect(token).toHaveCount(0);
+  await pet.evaluate(() => window.embodied.showPanel('settings'));
+  await panel.locator('.mcp-details summary').click();
+  await expect(token).toHaveValue('');
+});
+
 test('receipt filters explain partial progress and stop only the selected batch', async () => {
   await openSettings();
   await panel.keyboard.press('Control+2');

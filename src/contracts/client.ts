@@ -28,8 +28,10 @@ export interface PanelReceipt extends Receipt {
   source: 'agent' | 'channel' | 'preview';
 }
 export interface Snapshot {
+  visible: boolean;
   connection: ConnectionState;
   receipts: PanelReceipt[];
+  agentBusy: boolean;
   settings: SettingsView;
   settingsRevision: string;
   conversationKey: string;
@@ -51,6 +53,7 @@ export interface CompanionState extends Pick<
   settingsRevision?: string;
   conversationKey?: string;
   connectionUpdating?: boolean;
+  visible?: boolean;
   turn?: string;
   replyPreview?: string;
   active: boolean;
@@ -75,7 +78,7 @@ export interface DesktopBridge {
   hidePanel(): void;
   focusPet(focus: boolean): void;
   companion(): Promise<CompanionState>;
-  onCompanion(callback: (state: CompanionState) => void): () => void;
+  onCompanion(callback: (state: Partial<CompanionState>) => void): () => void;
   onView(callback: (view: PanelView) => void): () => void;
   setAppearance(preference: { skinId: string; scale: number }): Promise<void>;
   previewScale(value: number | null): void;
@@ -99,7 +102,8 @@ export interface DesktopBridge {
   ready(): void;
   modelStatus(status: Pick<ModelCapabilities, 'revision' | 'status' | 'detail'>): void;
   onOrder(callback: (order: PresentationOrder) => void): () => void;
-  onState(callback: (state: Snapshot) => void): () => void;
+  watchReceipts(enabled: boolean): void;
+  onState(callback: (state: Partial<Snapshot>) => void): () => void;
 }
 declare global {
   interface Window {

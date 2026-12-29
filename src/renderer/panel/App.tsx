@@ -9,6 +9,7 @@ import { applicationIcon } from '../../skins/builtin';
 import { productName } from '../../shared/product';
 import { connectionLabels } from '../connection-state';
 import { ConnectionStatus } from './ConnectionStatus';
+import { observeState } from '../observe-state';
 
 const pages = [
   { id: 'history', icon: 'chat', short: '对话', label: '对话记录' },
@@ -29,17 +30,12 @@ export function App() {
     if (next === 'history') setHistoryRequest((n) => n + 1);
   };
   useEffect(() => {
-    let changed = false;
-    void window.embodied
-      .snapshot()
-      .then((initial) => {
-        if (!changed) setSnapshot(initial);
-      })
-      .catch((error) => setError(String(error)));
-    const off = window.embodied.onState((next) => {
-      changed = true;
-      setSnapshot(next);
-    });
+    const off = observeState<Snapshot>(
+      window.embodied.snapshot,
+      window.embodied.onState,
+      setSnapshot,
+      (error) => setError(String(error)),
+    );
     const offView = window.embodied.onView(navigate);
     const reveal = (event: Event) => {
       const section = event.target;
@@ -75,13 +71,17 @@ export function App() {
     };
     window.addEventListener('keydown', keyboard);
     return () => {
-      changed = true;
       off();
       offView();
       document.removeEventListener('toggle', reveal, true);
       window.removeEventListener('keydown', keyboard);
     };
   }, []);
+  useEffect(() => {
+    if (view !== 'receipts') return;
+    window.embodied.watchReceipts(true);
+    return () => window.embodied.watchReceipts(false);
+  }, [view]);
   const run = useCallback((task: () => Promise<unknown>) => {
     setError('');
     void task().catch((error) =>
@@ -160,9 +160,8 @@ export function App() {
       {view === 'appearance' && (
         <main className="detail-scroll" key="appearance">
           <AppearancePanel
-            busy={snapshot.receipts.some(
-              (r) => r.source === 'agent' && (r.status === 'running' || r.status === 'accepted'),
-            )}
+            visible={snapshot.visible}
+            busy={snapshot.agentBusy}
             appearance={snapshot.appearance}
             behaviors={snapshot.behaviors}
             model={snapshot.model}

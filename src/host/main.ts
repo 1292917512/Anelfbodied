@@ -25,7 +25,7 @@ import { startServer } from '../transports/http';
 import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
 import { createRendererDriver } from './renderer-driver';
-import type { Snapshot } from '../contracts/client';
+import { connectViews } from './view-state';
 import { diagnostics } from './diagnostics';
 import { createDesktop } from './desktop';
 import { skinLoaders } from '../composition/skin-loaders';
@@ -216,69 +216,24 @@ async function start(): Promise<void> {
     .max(65535)
     .parse(process.env.EMBODIED_PORT ?? 46187);
   const local = await startServer(controller, apiToken, port, [anelfMcp(connection)]);
-  const snapshot = (): Snapshot => ({
-    connection: anelf.snapshot(),
-    receipts: journal.summaries(),
-    settings: settings.view(),
-    settingsRevision: connection.revision,
-    conversationKey: connection.conversationKey,
-    connectionUpdating: connection.updating,
+  const views = connectViews({
+    panel,
+    pet,
+    controller,
+    journal,
+    anelf,
+    connection,
+    updater,
+    settings,
+    skins,
+    behaviors,
     apiUrl: local.url,
-    appearance: {
-      ...skins.snapshot(),
-      skins: skins.snapshot().skins.map((skin) => behaviors.resolve(skin)),
-    },
-    behaviors: behaviors.snapshot(skins.current().skin),
-    petViewport: { width: pet.getBounds().width, height: pet.getBounds().height },
-    model: controller.models.snapshot(),
     dataDirectory: storage.data,
-    update: updater.snapshot(),
     secureStorage:
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+    quitting: () => quitting,
   });
-  const companion = () => ({
-    ...anelf.live(),
-    settingsRevision: connection.revision,
-    conversationKey: connection.conversationKey,
-    connectionUpdating: connection.updating,
-    appearance: { ...currentAppearance(), revision: controller.models.snapshot()!.revision },
-    active: controller.active,
-  });
-  const publishCompanion = () => {
-    if (!quitting && !pet.isDestroyed()) petContents.send('pet:state', companion());
-  };
-  let watchingDraft = false;
-  let draftTimer: ReturnType<typeof setTimeout> | undefined;
-  const publish = () => {
-    if (quitting) return;
-    clearTimeout(draftTimer);
-    draftTimer = undefined;
-    if (!panel.isDestroyed() && panel.isVisible()) panelContents.send('app:state', snapshot());
-    publishCompanion();
-  };
-  panel.on('show', publish);
-  panelContents.on('did-start-loading', () => {
-    watchingDraft = false;
-  });
-  pet.on('show', publishCompanion);
-  controller.on('receipt', publish);
-  pet.on('resize', publish);
-  anelf.on('state', publish);
-  // Coalesce streamed text without copying the model, settings or transcript.
-  anelf.on('draft', () => {
-    draftTimer ??= setTimeout(() => {
-      draftTimer = undefined;
-      if (quitting) return;
-      const { draft } = anelf.live();
-      if (!pet.isDestroyed() && pet.isVisible()) petContents.send('app:draft', draft);
-      if (watchingDraft && !panel.isDestroyed() && panel.isVisible())
-        panelContents.send('app:draft', draft);
-    }, 32);
-  });
-  connection.on('state', publish);
-  updater.on('state', publish);
-  controller.models.on('change', publish);
   const ensurePanel = (event: IpcMainInvokeEvent) => {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame)
       throw new Error('Untrusted renderer');
@@ -297,7 +252,6 @@ async function start(): Promise<void> {
       ...[...sessions].map((session) => controller.cancel('external', { session })),
     ];
     const results = await Promise.allSettled(pending);
-    publish();
     const failure = results.find((result) => result.status === 'rejected');
     if (failure?.status === 'rejected') throw failure.reason;
   };
@@ -312,7 +266,7 @@ async function start(): Promise<void> {
         ensurePanel(event);
       return action(input);
     });
-  handle('app:snapshot', snapshot);
+  handle('app:snapshot', views.snapshot);
   handle('app:configure', (input) => connection.configure(input));
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
@@ -375,7 +329,7 @@ async function start(): Promise<void> {
     return anelf.sendGuide({ url: local.url, token: includeToken ? apiToken : '' });
   });
   handle('app:stop', stop, true);
-  handle('pet:snapshot', companion, true);
+  handle('pet:snapshot', views.companion, true);
   const stopPreview = registerAppearance(handle, {
     panel,
     skins,
@@ -386,7 +340,7 @@ async function start(): Promise<void> {
     control: controller,
     dismissReply: () => anelf.dismissReply(),
     activate: activateModel,
-    publish,
+    publish: views.publishAppearance,
     scale: (value) => desktop.scale(value),
   });
   handle('app:open-location', async (input) => {
@@ -416,8 +370,11 @@ async function start(): Promise<void> {
     });
   listen('app:watch-draft', (event, enabled) => {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
-    watchingDraft = enabled === true;
-    if (watchingDraft && panel.isVisible()) panelContents.send('app:draft', anelf.live().draft);
+    views.watchDraft(enabled === true);
+  });
+  listen('app:watch-receipts', (event, enabled) => {
+    if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
+    views.watchReceipts(enabled === true);
   });
   let previewingScale = false;
   const resetScale = () => {
@@ -527,6 +484,7 @@ async function start(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    views.close();
     void (async () => {
       try {
         await Promise.all([controller.close(), connection.close(), updater.close()]);

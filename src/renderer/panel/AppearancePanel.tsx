@@ -19,7 +19,9 @@ export function AppearancePanel({
   viewport,
   behaviors,
   busy,
+  visible,
 }: {
+  visible: boolean;
   busy: boolean;
   appearance: Appearance;
   viewport: Size;
@@ -31,13 +33,7 @@ export function AppearancePanel({
   const [type, setType] = useState('all');
   const [confirm, setConfirm] = useState('');
   const removeButton = useRef<HTMLButtonElement>(null);
-  const [visible, setVisible] = useState(() => !document.hidden);
   const sample = useBehavior(selected, [], !visible, () => fullModelBounds, 'preview');
-  useEffect(() => {
-    const change = () => setVisible(!document.hidden);
-    document.addEventListener('visibilitychange', change);
-    return () => document.removeEventListener('visibilitychange', change);
-  }, []);
   useEffect(() => setConfirm(''), [selected.id, visible]);
   const filtered = appearance.skins.filter((skin) => type === 'all' || skin.type === type);
   const cancelRemove = () => {
