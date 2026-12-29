@@ -9,6 +9,8 @@ import { ModelSession } from '../src/model/session';
 import type { ModelInstance } from '../src/model/renderer';
 import type { Skin } from '../src/model/schema';
 import { wheelPosition, wheelSize } from '../src/renderer/pet/wheel/layout';
+import { fitPose } from '../src/renderer/pet/feedback';
+import { regionContains } from '../src/shared/hit-region';
 
 const skin: Skin = {
   id: 'test',
@@ -140,6 +142,18 @@ describe('behavior extension and preferences', () => {
           wheel.y >= bubble.y + bubble.height,
       ).toBe(true);
     }
+  });
+  it('keeps transparent wheel corners clickable through to the desktop', () => {
+    const wheel = { kind: 'rect' as const, x: 0, y: 0, width: 240, height: 240, radius: 120 };
+    expect(regionContains(wheel, 4, 4)).toBe(false);
+    expect(regionContains(wheel, 120, 3)).toBe(true);
+    expect(regionContains(wheel, 120, 120)).toBe(true);
+  });
+  it('constrains the opaque silhouette only at the viewport edge', () => {
+    const pose = { x: 0, y: -0.14 };
+    const silhouette = { x: 0.10, y: 0.01, width: 0.8, height: 0.96 };
+    expect(fitPose(pose, silhouette, { x: -1, y: -1, width: 3, height: 3 }).y).toBe(-0.14);
+    expect(fitPose(pose, silhouette, { x: -1, y: 0, width: 3, height: 3 }).y).toBeCloseTo(-0.01);
   });
   it('keeps a fixed-size wheel reachable at every edge and model size', () => {
     for (const viewport of [

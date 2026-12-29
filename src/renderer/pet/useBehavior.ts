@@ -2,13 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import { behaviors } from '../../composition/behaviors';
 import type { Skin } from '../../model/schema';
 import { BehaviorFeedback } from './feedback';
+import type { Bounds } from '../../shared/geometry';
 
 /** Adapts behavior signals to model bindings and optional DOM feedback. */
-export function useBehavior(skin: Skin | undefined, signals: string[], performing: boolean) {
+export function useBehavior(
+  skin: Skin | undefined,
+  signals: string[],
+  performing: boolean,
+  measure: () => Bounds,
+  layout: string,
+) {
   const [pulse, setPulse] = useState({ id: '', sequence: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const frame = useRef<HTMLSpanElement>(null);
   const player = useRef<BehaviorFeedback | undefined>(undefined);
+  const [reduced, setReduced] = useState(
+    () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(media.matches);
+    media.addEventListener('change', update);
+    update();
+    return () => media.removeEventListener('change', update);
+  }, []);
   const behavior = behaviors.resolve({ signals: new Set([...signals, pulse.id]) });
   const bound = skin?.bindings[behavior?.id ?? 'idle'];
   const action = skin?.actions.find((action) => action.name === bound);
@@ -19,9 +36,10 @@ export function useBehavior(skin: Skin | undefined, signals: string[], performin
     player.current ??= new BehaviorFeedback(frame.current);
     player.current.play(
       suppressed ? undefined : feedback,
-      matchMedia('(prefers-reduced-motion: reduce)').matches,
+      reduced,
+      behavior?.id === 'drag' || behavior?.id === 'move' ? undefined : measure,
     );
-  }, [feedback, suppressed, pulse.sequence]);
+  }, [feedback, suppressed, pulse.sequence, reduced, layout]);
   useEffect(() => () => player.current?.dispose(), []);
   useEffect(() => {
     setPulse({ id: '', sequence: 0 });

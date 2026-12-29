@@ -50,6 +50,8 @@ export function AppearanceSizeControl({
               if (event.key === 'Escape') {
                 setDraft(String(percent));
                 event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.select();
               }
             }}
           />

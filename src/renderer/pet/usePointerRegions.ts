@@ -11,7 +11,12 @@ import { fullModelBounds, type Bounds } from '../../shared/geometry';
 function rectangles(root: HTMLElement, selector: string): HitRegion[] {
   return [...root.querySelectorAll(selector)].map((element) => {
     const { x, y, width, height } = element.getBoundingClientRect();
-    return { kind: 'rect', x, y, width, height };
+    const radius = element.classList.contains('pet-wheel')
+      ? Math.min(width, height) / 2
+      : element.classList.contains('pet-bubble')
+        ? 19
+        : 0;
+    return { kind: 'rect', x, y, width, height, radius };
   });
 }
 

@@ -39,6 +39,7 @@ export const pointerRegionsSchema: z.ZodType<HitRegion[]> = z
         y: coordinate,
         width: z.number().nonnegative().max(100000),
         height: z.number().nonnegative().max(100000),
+        radius: z.number().nonnegative().max(100000).optional(),
       }),
       z.object({
         kind: z.literal('model'),

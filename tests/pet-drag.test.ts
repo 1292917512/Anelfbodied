@@ -10,19 +10,21 @@ import {
 } from '../src/shared/geometry';
 
 const native = vi.hoisted(() => ({
+  scaleFactor: 2,
   cursor: { x: 600, y: 500 },
   area: { x: 0, y: 0, width: 1920, height: 1040 },
 }));
 vi.mock('electron', () => ({
   screen: {
     getCursorScreenPoint: () => native.cursor,
-    getDisplayNearestPoint: () => ({ workArea: native.area, scaleFactor: 2 }),
+    getDisplayNearestPoint: () => ({ workArea: native.area, scaleFactor: native.scaleFactor }),
   },
 }));
 afterEach(() => vi.useRealTimers());
 
 function fixture() {
   vi.useFakeTimers();
+  native.scaleFactor = 2;
   native.cursor = { x: 600, y: 500 };
   native.area = { x: 0, y: 0, width: 1920, height: 1040 };
   let bounds = { ...native.area };
@@ -51,6 +53,28 @@ function fixture() {
 }
 
 describe('native desktop dragging', () => {
+  it('accepts a one-DIP round trip once per target area, and corrects larger drift', () => {
+    const { drag, window } = fixture();
+    const requested = { ...native.area, x: 1920, width: 921 };
+    native.scaleFactor = 1.25;
+    native.area = requested;
+    let extra = 1;
+    window.getBounds = () => ({ ...native.area, width: native.area.width + extra });
+    drag.start({ grab: { x: 0.5, y: 0.5 }, bounds: fullModelBounds });
+    vi.advanceTimersByTime(1050);
+    expect(window.setBounds).toHaveBeenCalledTimes(1);
+    native.area = { ...requested, width: 930 };
+    vi.advanceTimersByTime(320);
+    expect(window.setBounds).toHaveBeenCalledTimes(2);
+    extra = 3;
+    vi.advanceTimersByTime(16);
+    expect(window.setBounds).toHaveBeenCalledTimes(3);
+    native.scaleFactor = 1;
+    extra = 1;
+    vi.advanceTimersByTime(32);
+    expect(window.setBounds).toHaveBeenCalledTimes(5);
+    drag.stop();
+  });
   it('does not keep a polling timer when the window is already hidden', () => {
     const { drag, window, capture } = fixture();
     window.isVisible = () => false;

@@ -1175,7 +1175,10 @@ test('native dragging switches work areas, reaches corners and keeps capture unt
     pet.focus();
     return { left, right };
   });
-  await expect.poll(() => pet.evaluate(() => innerWidth)).toBe(areas.left.width);
+  const tolerance = await pet.evaluate(() => Number(!Number.isInteger(devicePixelRatio)));
+  await expect
+    .poll(async () => Math.abs((await pet.evaluate(() => innerWidth)) - areas.left.width))
+    .toBeLessThanOrEqual(tolerance);
   await expect
     .poll(() =>
       pet.locator('.pet-anchor').evaluate((element) => {
@@ -1214,13 +1217,18 @@ test('native dragging switches work areas, reaches corners and keeps capture unt
     });
     await expect
       .poll(() =>
-        app.evaluate(({ BrowserWindow }) =>
-          BrowserWindow.getAllWindows()
-            .find((window) => window.webContents.getURL().includes('view=pet'))!
-            .getBounds(),
-        ),
+        app.evaluate(({ BrowserWindow }, expected) => {
+          const actual = BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().includes('view=pet'))!
+            .getBounds();
+          return Math.max(
+            ...(['x', 'y', 'width', 'height'] as const).map((k) =>
+              Math.abs(actual[k] - expected[k]),
+            ),
+          );
+        }, area),
       )
-      .toEqual(area);
+      .toBeLessThanOrEqual(tolerance);
     await expect
       .poll(() =>
         (async () => {
@@ -1228,8 +1236,8 @@ test('native dragging switches work areas, reaches corners and keeps capture unt
           return (
             !!rect &&
             (bottomRight
-              ? Math.abs(rect.x + rect.width - area.width) < 1 &&
-                Math.abs(rect.y + rect.height - area.height) < 1
+              ? Math.abs(rect.x + rect.width - area.width) < 1 + tolerance &&
+                Math.abs(rect.y + rect.height - area.height) < 1 + tolerance
               : Math.abs(rect.x) < 1 && Math.abs(rect.y) < 1)
           );
         })(),

@@ -6,7 +6,7 @@ export interface Point {
   y: number;
 }
 export type HitRegion =
-  | { kind: 'rect'; x: number; y: number; width: number; height: number }
+  | { kind: 'rect'; x: number; y: number; width: number; height: number; radius?: number }
   | { kind: 'model'; origin: Point; horizontal: Point; vertical: Point; mask: HitMask };
 
 /** Compares geometry and opacity samples before publishing pointer regions. */
@@ -19,7 +19,8 @@ export function sameHitRegions(previous: HitRegion[], next: HitRegion[]): boolea
         region.x === other.x &&
         region.y === other.y &&
         region.width === other.width &&
-        region.height === other.height
+        region.height === other.height &&
+        region.radius === other.radius
       );
     if (region.kind !== 'model' || other.kind !== 'model') return false;
     for (const point of ['origin', 'horizontal', 'vertical'] as const)
@@ -85,10 +86,19 @@ export function regionBounds(region: HitRegion): Bounds | undefined {
 
 /** Inverts the surface transform, including rotation, reflection and nonuniform scale. */
 export function regionContains(region: HitRegion, x: number, y: number): boolean {
-  if (region.kind === 'rect')
+  if (region.kind === 'rect') {
+    const u = x - region.x,
+      v = y - region.y;
+    if (!(u >= 0 && v >= 0 && u < region.width && v < region.height)) return false;
+    const radius = Math.min(region.radius ?? 0, region.width / 2, region.height / 2);
+    if (radius <= 0) return true;
     return (
-      x >= region.x && y >= region.y && x < region.x + region.width && y < region.y + region.height
+      Math.hypot(
+        Math.max(0, radius - u, u - region.width + radius),
+        Math.max(0, radius - v, v - region.height + radius),
+      ) <= radius
     );
+  }
   const { origin, horizontal: h, vertical: v } = region;
   const determinant = h.x * v.y - h.y * v.x;
   if (Math.abs(determinant) < 0.0001) return false;

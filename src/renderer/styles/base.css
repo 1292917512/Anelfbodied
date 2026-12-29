@@ -142,7 +142,7 @@ svg {
 }
 
 .hint {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.7;
   color: var(--muted);
   margin: 8px 0 12px;
@@ -161,7 +161,7 @@ svg {
   flex: 1;
 }
 .primary {
-  background: #768762;
+  background: #60754d;
   color: white;
   border-color: #768762;
 }

@@ -7,6 +7,7 @@ export class PetDrag {
   private timer?: ReturnType<typeof setInterval>;
   private request?: PetDragRequest;
   private previous?: string;
+  private requestedArea?: string;
 
   constructor(
     private readonly window: BrowserWindow,
@@ -26,6 +27,7 @@ export class PetDrag {
     if (this.request) return;
     this.request = request;
     this.previous = undefined;
+    this.requestedArea = undefined;
     this.tick();
     if (!this.request) return;
     this.timer = setInterval(() => this.tick(), 16);
@@ -46,7 +48,7 @@ export class PetDrag {
     if (!this.request) return;
     if (this.window.isDestroyed() || !this.window.isVisible()) return this.stop();
     const cursor = screen.getCursorScreenPoint();
-    const area = screen.getDisplayNearestPoint(cursor).workArea;
+    const { workArea: area, scaleFactor } = screen.getDisplayNearestPoint(cursor);
     const size = petDisplaySize(area, this.scale()).diameter;
     const point = normalizePet(
       area,
@@ -58,13 +60,19 @@ export class PetDrag {
       this.request.bounds,
     );
     const bounds = this.window.getBounds();
-    if (
-      bounds.x !== area.x ||
-      bounds.y !== area.y ||
-      bounds.width !== area.width ||
-      bounds.height !== area.height
-    )
+    const areaKey = [area.x, area.y, area.width, area.height, scaleFactor].join(',');
+    const error = Math.max(
+      Math.abs(bounds.x - area.x),
+      Math.abs(bounds.y - area.y),
+      Math.abs(bounds.width - area.width),
+      Math.abs(bounds.height - area.height),
+    );
+    // At fractional display scales, a DIP rectangle may round outwards on readback.
+    const tolerance = Number.isInteger(scaleFactor) ? 0 : 1;
+    if (error > tolerance || (error > 0 && this.requestedArea !== areaKey)) {
+      this.requestedArea = areaKey;
       this.window.setBounds(area);
+    }
     if (!this.request) return;
     this.capture(true);
     const key = `${area.x},${area.y},${area.width},${area.height},${point.x},${point.y}`;
