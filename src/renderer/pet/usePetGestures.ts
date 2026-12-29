@@ -9,11 +9,12 @@ interface Callbacks {
   talk(): void;
   dragging(active: boolean, cancelled: boolean): void;
   move(placement: PetPlacement): void;
+  look(x: number, y: number): void;
   bounds(): Bounds;
 }
 export function usePetGestures(callbacks: Callbacks) {
   const [pressed, setPressed] = useState(false);
-  const [look, setLook] = useState(0);
+  const hoverBounds = useRef<Bounds | undefined>(undefined);
   const drag = useRef<{
     x: number;
     y: number;
@@ -27,6 +28,12 @@ export function usePetGestures(callbacks: Callbacks) {
   const stroke = useRef({ x: 0, y: 0, time: 0, distance: 0, cooldown: 0 });
   const current = useRef(callbacks);
   current.current = callbacks;
+  const resetHover = () => {
+    current.current.look(0, 0);
+    hoverBounds.current = undefined;
+    stroke.current.distance = 0;
+    stroke.current.time = 0;
+  };
   const release = (cancelled: boolean) => {
     if (!drag.current) return;
     const dragging = drag.current?.moved;
@@ -41,7 +48,10 @@ export function usePetGestures(callbacks: Callbacks) {
     if (dragging) current.current.dragging(false, cancelled);
   };
   useEffect(() => {
-    const blur = () => release(true);
+    const blur = () => {
+      resetHover();
+      release(true);
+    };
     const off = window.embodied.onPetDrag((point) => {
       if (point && nativeDrag.current) current.current.move(point);
       else if (!point) {
@@ -60,7 +70,6 @@ export function usePetGestures(callbacks: Callbacks) {
   }, []);
   return {
     pressed,
-    look,
     drag,
     handlers: {
       onPointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -70,6 +79,7 @@ export function usePetGestures(callbacks: Callbacks) {
           return;
         }
         clearTimeout(click.current);
+        resetHover();
         window.embodied.capturePet(true);
         setPressed(true);
         moved.current = false;
@@ -86,29 +96,32 @@ export function usePetGestures(callbacks: Callbacks) {
       onPointerMove(event: PointerEvent<HTMLButtonElement>) {
         if (!event.isPrimary) return;
         if (!drag.current && !current.current.hitTest(event.clientX, event.clientY)) {
-          setLook(0);
-          stroke.current.distance = 0;
-          stroke.current.time = 0;
+          resetHover();
           return;
         }
-        const rect = event.currentTarget.getBoundingClientRect();
-        setLook(
-          Math.max(
-            -1,
-            Math.min(1, (event.clientX - rect.left - rect.width / 2) / (rect.width / 2)),
-          ),
-        );
         if (!drag.current) {
+          const rect = event.currentTarget.getBoundingClientRect();
           const now = performance.now(),
             previous = stroke.current;
+          if (!hoverBounds.current || now - previous.time > 180)
+            hoverBounds.current = current.current.bounds();
+          const bounds = hoverBounds.current;
+          const width = Math.max(1, bounds.width * rect.width);
+          const height = Math.max(1, bounds.height * rect.height);
+          const x = (event.clientX - rect.left - rect.width * bounds.x) / width;
+          const y = (event.clientY - rect.top - rect.height * bounds.y) / height;
+          current.current.look(
+            Math.min(1, Math.max(-1, 2 * x - 1)),
+            Math.min(1, Math.max(-1, 0.8 - 2 * y)),
+          );
           const distance = Math.hypot(event.clientX - previous.x, event.clientY - previous.y);
-          const nearHead = event.clientY < rect.top + rect.height * 0.6;
+          const nearHead = y < 0.6;
           previous.distance =
             nearHead && now - previous.time < 180
-              ? previous.distance + Math.min(distance, rect.width * 0.15)
+              ? previous.distance + Math.min(distance, width * 0.15)
               : 0;
           Object.assign(previous, { x: event.clientX, y: event.clientY, time: now });
-          if (previous.distance > Math.max(55, rect.width * 0.8) && now > previous.cooldown) {
+          if (previous.distance > Math.max(36, width * 0.8) && now > previous.cooldown) {
             previous.distance = 0;
             previous.cooldown = now + 2200;
             current.current.touch();
@@ -141,8 +154,7 @@ export function usePetGestures(callbacks: Callbacks) {
         if (drag.current) release(true);
       },
       onPointerLeave() {
-        setLook(0);
-        stroke.current.distance = 0;
+        resetHover();
       },
       onClick(event: MouseEvent<HTMLButtonElement>) {
         if (event.detail !== 0 && !current.current.hitTest(event.clientX, event.clientY)) return;

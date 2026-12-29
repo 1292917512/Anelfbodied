@@ -5,8 +5,10 @@ import { alphaSampler } from '../../model/alpha-sampler';
 
 export const pngRenderer: ModelRenderer = {
   type: 'png',
-  async mount(host, skin, signal) {
-    const sample = alphaSampler();
+  async mount(host, skin, signal, _failed, preferences) {
+    const sample = preferences?.interactive === false ? undefined : alphaSampler();
+    // PNG cells never change during a model session. Bound retained masks to 512 KiB.
+    const masks = new Map<string, HitMask>();
     const model = skin.model as PngModel;
     const viewport = document.createElement('span');
     viewport.className = 'sprite-viewport';
@@ -19,16 +21,23 @@ export const pngRenderer: ModelRenderer = {
     host.append(viewport);
     let mask: HitMask | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let resume: (() => void) | undefined;
+    const visibility = () => {
+      clearInterval(timer);
+      if (!document.hidden) resume?.();
+    };
+    document.addEventListener('visibilitychange', visibility);
     let sequence = 0;
     const stop = () => {
       sequence++;
       clearInterval(timer);
+      resume = undefined;
     };
     const play = async (name: string, abort: AbortSignal) => {
       stop();
       const current = sequence;
-      const sprite =
-        model.animations[Object.hasOwn(model.aliases, name) ? model.aliases[name]! : name];
+      const animation = Object.hasOwn(model.aliases, name) ? model.aliases[name]! : name;
+      const sprite = model.animations[animation];
       if (!sprite) throw new Error(`PNG 动作不存在：${name}`);
       const pending = AbortSignal.any([abort, signal]);
       pending.throwIfAborted();
@@ -63,6 +72,13 @@ export const pngRenderer: ModelRenderer = {
         if (lastFrame === frame) return;
         lastFrame = frame;
         image.style.transform = `translate(${(-100 * (frame % sprite.columns)) / sprite.columns}%, ${(-100 * Math.floor(frame / sprite.columns)) / rows}%)`;
+        if (!sample) return;
+        const key = animation + '/' + frame;
+        const cached = masks.get(key);
+        if (cached) {
+          mask = cached;
+          return;
+        }
         mask = sample((context, size) => {
           const width = size * Math.min(1, ratio),
             height = size * Math.min(1, 1 / ratio);
@@ -78,9 +94,17 @@ export const pngRenderer: ModelRenderer = {
             height,
           );
         });
+        if (masks.size >= 64) masks.delete(masks.keys().next().value!);
+        masks.set(key, mask);
       };
       tick();
-      if (sprite.frames > 1) timer = setInterval(tick, 1000 / sprite.fps);
+      if (sprite.frames > 1) {
+        resume = () => {
+          tick();
+          timer = setInterval(tick, 1000 / sprite.fps);
+        };
+        if (!document.hidden) resume();
+      }
     };
     try {
       const first = skin.bindings.idle || skin.actions[0]!.name;
@@ -92,6 +116,8 @@ export const pngRenderer: ModelRenderer = {
         stop,
         dispose: () => {
           stop();
+          document.removeEventListener('visibilitychange', visibility);
+          masks.clear();
           mask = undefined;
           image.removeAttribute('src');
           viewport.remove();
@@ -99,6 +125,7 @@ export const pngRenderer: ModelRenderer = {
       };
     } catch (error) {
       stop();
+      document.removeEventListener('visibilitychange', visibility);
       image.removeAttribute('src');
       viewport.remove();
       throw error;

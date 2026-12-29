@@ -5,7 +5,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, readFile, writeFile, copyFile, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, copyFile, readdir, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -169,6 +169,13 @@ test('transparent model pixels pass through without clicks, chat or drag takeove
 test('PNG hit masks follow sprite frames and exclude aspect-ratio padding', async () => {
   const source = await mkdtemp(join(tmpdir(), 'embodied-alpha-'));
   const image = await pet.evaluate(() => {
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    let reads = 0;
+    CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+      if (this.canvas.width === 256 && this.canvas.height === 256)
+        Reflect.set(window, 'opacityReads', ++reads);
+      return read.apply(this, args);
+    };
     const canvas = document.createElement('canvas');
     canvas.width = 160;
     canvas.height = 100;
@@ -216,6 +223,7 @@ test('PNG hit masks follow sprite frames and exclude aspect-ratio padding', asyn
   await expect.poll(samples, { intervals: [60] }).toEqual([false, true, false, false]);
   await panel.getByRole('button', { name: '设为 500%' }).click();
   await expect.poll(samples, { intervals: [60] }).toEqual([false, false, true, false]);
+  expect(await pet.evaluate(() => Reflect.get(window, 'opacityReads'))).toBe(2);
   expect((await (await request('/v1/capabilities')).json()).model.status).toBe('ready');
 });
 
@@ -383,6 +391,94 @@ test('padded PNG characters reach visible edges and skin changes discard old bou
       );
     })
     .toBe(true);
+});
+
+test('Live2D meters only authored model sound and releases the analyser on cancel', async () => {
+  const original = process.env.EMBODIED_LIVE2D_FIXTURE;
+  test.skip(!original, 'Requires a local model with LipSync support');
+  test.setTimeout(60000);
+  const source = await mkdtemp(join(tmpdir(), 'voice-sample-'));
+  const file = (await readdir(original!)).find((name) => name.endsWith('.model3.json'));
+  test.skip(!file, 'No model descriptor');
+  const model = JSON.parse(await readFile(join(original!, file!), 'utf8'));
+  test.skip(
+    !model.Groups?.some(
+      (group: { Name: string; Ids?: string[] }) => group.Name === 'LipSync' && group.Ids?.length,
+    ),
+    'No LipSync parameter',
+  );
+  await cp(original!, source, { recursive: true });
+  // A short, non-musical PCM test signal in a disposable copy. All Electron tests run muted.
+  const rate = 16000,
+    bytes = 2 * rate * 4;
+  const wav = Buffer.alloc(bytes + 44);
+  wav.write('RIFF');
+  wav.writeUInt32LE(bytes + 36, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(bytes, 40);
+  for (let i = 0; i < bytes / 2; i++) wav.writeInt16LE(i % 19 === 0 ? 12000 : 0, 44 + 2 * i);
+  await writeFile(join(source, 'meter-test.wav'), wav);
+  model.FileReferences.Motions = { Meter: [{ Sound: 'meter-test.wav', Text: '测试音频' }] };
+  await writeFile(join(source, file!), JSON.stringify(model));
+  await app.evaluate(({ dialog }, directory) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+  }, source);
+  await openSettings();
+  await panel.keyboard.press('Control+4');
+  await panel.locator('.skin-chooser > summary').click();
+  await panel.getByRole('button', { name: '导入皮肤文件夹' }).click();
+  await expect
+    .poll(async () => (await (await request('/v1/capabilities')).json()).model, { timeout: 20000 })
+    .toMatchObject({ type: 'live2d', status: 'ready' });
+  const descriptor = (await (await request('/v1/capabilities')).json()).model as ModelCapabilities;
+  const voice = descriptor.actions.find((action) => action.kind === 'sound')!;
+  expect(voice.hasAudio).toBe(true);
+  await pet.evaluate(() => {
+    const state = { reads: 0, peak: 0, disconnected: 0 };
+    Reflect.set(window, 'meterStats', state);
+    const read = AnalyserNode.prototype.getFloatTimeDomainData;
+    AnalyserNode.prototype.getFloatTimeDomainData = function (buffer) {
+      read.call(this, buffer);
+      state.reads++;
+      for (const value of buffer) state.peak = Math.max(state.peak, Math.abs(value));
+    };
+    const detach = AnalyserNode.prototype.disconnect;
+    AnalyserNode.prototype.disconnect = function () {
+      state.disconnected++;
+      Reflect.apply(detach, this, []);
+    };
+  });
+  const stats = () =>
+    pet.evaluate(
+      () =>
+        Reflect.get(window, 'meterStats') as { reads: number; peak: number; disconnected: number },
+    );
+  await request(
+    '/v1/commands',
+    command('meter', [
+      { action: 'perform', revision: descriptor.revision, name: voice.name, durationMs: 10000 },
+    ]),
+  );
+  await expect.poll(async () => (await stats()).reads).toBeGreaterThan(2);
+  await expect.poll(async () => (await stats()).peak).toBeGreaterThan(0.05);
+  await request('/v1/cancel', { id: 'meter' });
+  await expect.poll(async () => (await stats()).disconnected).toBe(1);
+  const count = (await stats()).reads;
+  await pet.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect((await stats()).reads).toBe(count);
 });
 
 test('Live2D discovers actions, renders real Cubism, cancels and fences skin changes through MCP', async () => {

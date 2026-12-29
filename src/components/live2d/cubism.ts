@@ -4,7 +4,8 @@ import type { HitMask } from '../../model/hit-mask';
 import { CubismUserModel } from '../../../vendor/cubism/Framework/model/cubismusermodel';
 import { CubismModelSettingJson } from '../../../vendor/cubism/Framework/cubismmodelsettingjson';
 import { CubismEyeBlink } from '../../../vendor/cubism/Framework/effect/cubismeyeblink';
-import { CubismMatrix44 } from '../../../vendor/cubism/Framework/math/cubismmatrix44';
+import { CubismExpressionMotion } from '../../../vendor/cubism/Framework/motion/cubismexpressionmotion';
+import { FacialMotion, motionTracks } from './facial-motion';
 import { CubismMotion } from '../../../vendor/cubism/Framework/motion/cubismmotion';
 import { ACubismMotion } from '../../../vendor/cubism/Framework/motion/acubismmotion';
 import type { CubismIdHandle } from '../../../vendor/cubism/Framework/id/cubismid';
@@ -38,6 +39,12 @@ class CubismActor extends CubismUserModel {
   private generation = 0;
   private disposed = false;
   private readonly audio = new ModelAudio();
+  private face!: FacialMotion;
+  private readonly defaults = new Map<string, number>();
+  private readonly motionTracks = new WeakMap<CubismMotion, string[]>();
+  private eyes: CubismIdHandle[] = [];
+  private lips: CubismIdHandle[] = [];
+  private readonly viewport = [0, 0, 0, 0];
   constructor(
     private readonly config: Live2dModel,
     private readonly gl: WebGLRenderingContext | WebGL2RenderingContext,
@@ -69,6 +76,23 @@ class CubismActor extends CubismUserModel {
     this._eyeBlink = CubismEyeBlink.create(this.setting);
     const model = this.getModel(),
       matrix = this.getModelMatrix();
+    const parameters = Array.from({ length: model.getParameterCount() }, (_, i) =>
+      model.getParameterId(i).getString(),
+    );
+    const present = new Set(parameters);
+    parameters.forEach((id, index) => this.defaults.set(id, model.getParameterDefaultValue(index)));
+    this.eyes = Array.from({ length: this.setting.getEyeBlinkParameterCount() }, (_, i) =>
+      this.setting.getEyeBlinkParameterId(i),
+    ).filter((id) => present.has(id.getString()));
+    this.lips = Array.from({ length: this.setting.getLipSyncParameterCount() }, (_, i) =>
+      this.setting.getLipSyncParameterId(i),
+    ).filter((id) => present.has(id.getString()));
+    this._eyeBlink.setParameterIds(this.eyes);
+    this.face = new FacialMotion(
+      parameters,
+      this.eyes.map((id) => id.getString()),
+      this.lips.map((id) => id.getString()),
+    );
     if (model.getCanvasWidth() > model.getCanvasHeight()) matrix.setWidth(1.9);
     else matrix.setHeight(1.9);
     const layout = new Map<string, number>();
@@ -80,6 +104,7 @@ class CubismActor extends CubismUserModel {
     this.createRenderer(this.gl.canvas.width, this.gl.canvas.height);
     const renderer = this.getRenderer();
     renderer.startUp(this.gl);
+    renderer.setMvpMatrix(matrix);
     renderer.setIsPremultipliedAlpha(true);
     renderer.loadShaders('./vendor/shaders/');
     const shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
@@ -126,7 +151,8 @@ class CubismActor extends CubismUserModel {
     if (!source) throw new Error(`Live2D 动作不存在：${name}`);
     if (source.kind === 'sound') {
       this.selected = sourceName;
-      if (source.sound && !this.muted) await this.audio.play(source.sound, signal);
+      if (source.sound && !this.muted)
+        await this.audio.play(source.sound, signal, this.face.mouth.length > 0);
       return;
     }
     let motion = this.motions.get(sourceName);
@@ -142,13 +168,8 @@ class CubismActor extends CubismUserModel {
       if (source.fadeIn !== undefined) motion.setFadeInTime(source.fadeIn);
       if (source.fadeOut !== undefined) motion.setFadeOutTime(source.fadeOut);
       if (motion instanceof CubismMotion) {
-        const eye = new Array<CubismIdHandle>(),
-          lip = new Array<CubismIdHandle>();
-        for (let i = 0; i < this.setting.getEyeBlinkParameterCount(); i++)
-          eye.push(this.setting.getEyeBlinkParameterId(i));
-        for (let i = 0; i < this.setting.getLipSyncParameterCount(); i++)
-          lip.push(this.setting.getLipSyncParameterId(i));
-        motion.setEffectIds(eye, lip);
+        this.motionTracks.set(motion, motionTracks(motion._motionData, this.defaults));
+        motion.setEffectIds(this.eyes, this.lips);
         motion.setLoop(true);
       }
       this.motions.set(sourceName, motion);
@@ -156,18 +177,30 @@ class CubismActor extends CubismUserModel {
     signal.throwIfAborted();
     if (this.disposed || generation !== this.generation) return;
     this.selected = sourceName;
+    if (motion instanceof CubismMotion)
+      this.face.tracks(this.motionTracks.get(motion) ?? [], false);
+    else if (motion instanceof CubismExpressionMotion)
+      this.face.tracks(
+        motion.getExpressionParameters().map((item) => item.parameterId.getString()),
+        true,
+      );
     if (source.kind === 'expression') this._expressionManager.startMotion(motion, false);
     else {
       for (const entry of this._expressionManager.getCubismMotionQueueEntries())
         entry.setFadeOut(Math.max(0, entry._motion.getFadeOutTime()));
       this._motionManager.startMotionPriority(motion, false, 3);
     }
-    if (source.sound && !this.muted) await this.audio.play(source.sound, signal);
+    if (source.sound && !this.muted)
+      await this.audio.play(source.sound, signal, this.face.mouth.length > 0);
+  }
+  look(x: number, y: number) {
+    return this.face.look(x, y);
   }
   stop(): void {
     this.generation++;
     this.audio.stop();
     this.selected = undefined;
+    this.face?.tracks([], false);
     this._motionManager.stopAllMotions();
     this._expressionManager.stopAllMotions();
     this.getModel()?.loadParameters();
@@ -176,29 +209,24 @@ class CubismActor extends CubismUserModel {
     if (this.disposed) return;
     const model = this.getModel();
     model.loadParameters();
-    const updated = this._motionManager.updateMotion(model, delta);
-    if (!updated) this._eyeBlink?.updateParameters(model, delta);
+    this._motionManager.updateMotion(model, delta);
+    if (this.face.blink) this._eyeBlink?.updateParameters(model, delta);
     this._expressionManager.updateMotion(model, delta);
+    this.face.apply(model, delta, this.audio.amplitude(delta));
     this._physics?.evaluate(model, delta);
     this._pose?.updateParameters(model, delta);
     model.update();
     const gl = this.gl,
       renderer = this.getRenderer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+    this.viewport[2] = gl.canvas.width;
+    this.viewport[3] = gl.canvas.height;
+    // The bundled SDK binds both targets here. WebGL uses null for the canvas framebuffer.
+    renderer.setRenderState(null!, this.viewport);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    const matrix = new CubismMatrix44();
-    matrix.multiplyByMatrix(this.getModelMatrix());
-    renderer.setMvpMatrix(matrix);
-    renderer.setRenderState(gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer, [
-      0,
-      0,
-      gl.canvas.width,
-      gl.canvas.height,
-    ]);
     renderer.drawModel();
-    (gl.canvas as HTMLCanvasElement).dataset.action = this.selected ?? '';
+    const data = (gl.canvas as HTMLCanvasElement).dataset;
+    if (data.action !== (this.selected ?? '')) data.action = this.selected ?? '';
   }
   dispose(): void {
     if (this.disposed) return;
@@ -217,7 +245,8 @@ export const live2dRenderer: ModelRenderer = {
   async mount(host, skin, signal, failed, preferences) {
     initialize();
     signal.throwIfAborted();
-    const sample = alphaSampler();
+    const interactive = preferences?.interactive !== false;
+    const sample = interactive ? alphaSampler() : undefined;
     const canvas = document.createElement('canvas');
     canvas.className = 'live2d-canvas';
     canvas.setAttribute('aria-label', skin.name);
@@ -245,12 +274,14 @@ export const live2dRenderer: ModelRenderer = {
     let sampledAt = -Infinity;
     let requestedAt = performance.now();
     const sampleOpacity = (now: number) => {
-      if (now - sampledAt < 80 || now - requestedAt > 200) return;
+      if (!sample || now - sampledAt < 80 || now - requestedAt > 200) return;
       mask = sample((context, size) => context.drawImage(canvas, 0, 0, size, size));
       sampledAt = now;
     };
     activeContexts++;
     let disposed = false;
+    let visible = true;
+    let observer: IntersectionObserver | undefined;
     let frame = 0,
       last = performance.now();
     const lost = (event: Event) => {
@@ -265,6 +296,7 @@ export const live2dRenderer: ModelRenderer = {
       mask = undefined;
       cancelAnimationFrame(frame);
       resolution.dispose();
+      observer?.disconnect();
       canvas.removeEventListener('webglcontextlost', lost);
       actor.dispose();
       if (--activeContexts === 0) CubismShaderManager_WebGL.deleteInstance();
@@ -278,6 +310,10 @@ export const live2dRenderer: ModelRenderer = {
       const tick = () => {
         try {
           const now = performance.now();
+          if (!interactive && (!visible || now - last < 31)) {
+            if (visible) frame = requestAnimationFrame(tick);
+            return;
+          }
           resolution.update();
           actor.frame(Math.min(0.1, (now - last) / 1000));
           sampleOpacity(now);
@@ -288,8 +324,18 @@ export const live2dRenderer: ModelRenderer = {
         }
       };
       frame = requestAnimationFrame(tick);
+      if (!interactive) {
+        observer = new IntersectionObserver(([entry]) => {
+          if (disposed || !entry || visible === entry.isIntersecting) return;
+          visible = entry.isIntersecting;
+          cancelAnimationFrame(frame);
+          if (visible) frame = requestAnimationFrame(tick);
+        });
+        observer.observe(host);
+      }
       signal.throwIfAborted();
       return {
+        look: (x, y) => actor.look(x, y),
         hitMask: () => {
           requestedAt = performance.now();
           return mask;

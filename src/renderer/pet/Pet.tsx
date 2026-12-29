@@ -47,6 +47,7 @@ export function Pet() {
   const [size, setSize] = useState({ width: innerWidth, height: innerHeight });
   const engine = useRef<PetEngine | null>(null);
   const model = useRef<ModelSession | undefined>(undefined);
+  const lookLayer = useRef<HTMLSpanElement>(null);
   const pointer = usePointerRegions(() => model.current?.hitMask());
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [scalePreview, setScalePreview] = useState<number | null>(null);
@@ -100,6 +101,12 @@ export function Pet() {
   };
   const gestures = usePetGestures({
     hitTest: pointer.hitTest,
+    look: (x, y) => {
+      if (behavior.reduced || state.performing) return;
+      const eyes = model.current?.look(x, y);
+      if (lookLayer.current)
+        lookLayer.current.style.rotate = eyes || x === 0 ? '' : (x * 2).toFixed(2) + 'deg';
+    },
     bounds: pointer.bounds,
     menu: () => {
       behavior.trigger('touch');
@@ -172,6 +179,10 @@ export function Pet() {
       runtime.dispose();
     };
   }, []);
+  useEffect(() => {
+    model.current?.look(0, 0);
+    if (lookLayer.current) lookLayer.current.style.rotate = '';
+  }, [behavior.reduced, state.performing, companion.appearance?.revision]);
   useEffect(() => {
     setControlBounds(fullModelBounds);
     const runtime = engine.current;
@@ -266,7 +277,7 @@ export function Pet() {
             if (pointer.hitTest(event.clientX, event.clientY)) toggleWheel();
           }}
         >
-          <span className="skin-look" style={{ rotate: `${dragging ? 0 : gestures.look * 2}deg` }}>
+          <span className="skin-look" ref={lookLayer}>
             <span className="skin-frame" ref={behavior.frame}>
               {skin && companion.appearance ? (
                 <ModelView

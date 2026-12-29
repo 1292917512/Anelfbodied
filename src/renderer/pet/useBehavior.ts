@@ -47,6 +47,7 @@ export function useBehavior(
   }, [skin?.id]);
   return {
     frame,
+    reduced,
     id: behavior?.id ?? 'idle',
     mark: !performing && bound !== '' ? feedback?.mark : undefined,
     sequence: behavior?.id === pulse.id ? pulse.sequence : 0,

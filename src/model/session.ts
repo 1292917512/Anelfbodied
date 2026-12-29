@@ -27,6 +27,9 @@ export class ModelSession {
   hitMask() {
     return this.lifetime.signal.aborted || this.error ? undefined : this.instance?.hitMask();
   }
+  look(x: number, y: number): boolean {
+    return !this.lifetime.signal.aborted && !this.error && !!this.instance?.look?.(x, y);
+  }
   async attach(instance: ModelInstance): Promise<void> {
     if (this.lifetime.signal.aborted) {
       instance.dispose();

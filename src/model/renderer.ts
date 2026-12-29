@@ -2,6 +2,8 @@ import type { Skin } from './schema';
 import type { HitMask } from './hit-mask';
 
 export interface ModelInstance {
+  /** Optional normalized gaze, with positive Y pointing up. */
+  look?(x: number, y: number): boolean;
   hitMask(): HitMask | undefined;
   /** Resolves when replacement playback starts; components may blend from the current pose. */
   play(name: string, signal: AbortSignal): Promise<void>;
@@ -15,7 +17,7 @@ export interface ModelRenderer {
     skin: Skin,
     signal: AbortSignal,
     failed: (error: Error) => void,
-    options?: { muted?: boolean },
+    options?: { muted?: boolean; interactive?: boolean },
   ): Promise<ModelInstance>;
 }
 export const aborted = () => new DOMException('Model operation cancelled', 'AbortError');

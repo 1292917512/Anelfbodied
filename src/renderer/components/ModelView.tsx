@@ -26,6 +26,7 @@ export function ModelView({
   callbacks.current = { session, status };
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const interactive = !!session;
   useEffect(() => {
     setError('');
     setLoading(true);
@@ -47,7 +48,10 @@ export function ModelView({
       try {
         const instance = await modelRenderers
           .get(skin.type)
-          .mount(host.current!, skin, abort.signal, (error) => runtime.fail(error), { muted });
+          .mount(host.current!, skin, abort.signal, (error) => runtime.fail(error), {
+            muted,
+            interactive,
+          });
         if (abort.signal.aborted) {
           instance.dispose();
           return;
@@ -70,7 +74,7 @@ export function ModelView({
       current.current = undefined;
       callbacks.current.session?.(undefined);
     };
-  }, [skin.id, revision, muted]);
+  }, [skin.id, revision, muted, interactive]);
   useEffect(() => {
     void current.current?.ambient(behavior, sequence > 0).catch(() => {});
   }, [behavior, sequence, skin.id, revision]);
