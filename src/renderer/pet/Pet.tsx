@@ -216,6 +216,9 @@ export function Pet() {
     }
   }, [companion.visible]);
   useEffect(() => {
+    model.current?.setVolume(companion.volume ?? 1);
+  }, [companion.volume]);
+  useEffect(() => {
     model.current?.look(0, 0);
     if (lookLayer.current) lookLayer.current.style.rotate = '';
   }, [behavior.reduced, state.performing, companion.appearance?.revision]);
@@ -336,6 +339,7 @@ export function Pet() {
                   session={(session) => {
                     model.current = session;
                     session?.setVisible(companion.visible !== false);
+                    session?.setVolume(companion.volume ?? 1);
                   }}
                   status={(status, detail) =>
                     window.embodied.modelStatus({

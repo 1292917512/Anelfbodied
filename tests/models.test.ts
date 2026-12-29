@@ -98,6 +98,28 @@ describe('model boundaries', () => {
     manifest.bindings.touch = 'missing';
     expect(() => registerActions(manifest, skin.actions, {})).toThrow('不存在');
   });
+  it('applies preferences before ambient playback and keeps a hidden model silent', async () => {
+    const session = new ModelSession(skin, 'revision', vi.fn());
+    const setVolume = vi.fn();
+    const play = vi.fn(async () => {
+      expect(setVolume).toHaveBeenLastCalledWith(0);
+    });
+    session.setVolume(0.75);
+    session.setVisible(false);
+    await session.attach({
+      hitMask: () => undefined,
+      play,
+      setVolume,
+      stop: vi.fn(),
+      dispose: vi.fn(),
+    });
+    expect(play).toHaveBeenCalledOnce();
+    session.setVolume(0.25);
+    expect(setVolume).toHaveBeenCalledTimes(1);
+    session.setVisible(true);
+    expect(setVolume).toHaveBeenLastCalledWith(0.25);
+    session.dispose();
+  });
   it('awaits cleanup before cancellation and restores the latest ambient behavior', async () => {
     vi.useFakeTimers();
     const instance = {

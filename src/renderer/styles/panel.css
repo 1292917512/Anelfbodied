@@ -31,6 +31,7 @@
   user-select: none;
 }
 .companion-identity {
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -47,6 +48,7 @@
   letter-spacing: -0.35px;
   font-weight: 650;
 }
+.sound-toggle,
 .close-panel {
   -webkit-app-region: no-drag;
 }

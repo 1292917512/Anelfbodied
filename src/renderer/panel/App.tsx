@@ -95,7 +95,8 @@ export function App() {
     );
   }, []);
   if (!snapshot) return <main className="floating-shell loading">{error || '正在唤醒…'}</main>;
-  const { connection } = snapshot;
+  const { connection, sound } = snapshot;
+  const soundAction = sound.muted ? '恢复桌宠声音' : '桌宠静音';
   const settings = view === 'settings';
   const activePage = pages.findIndex((page) => page.id === view);
   return (
@@ -111,6 +112,14 @@ export function App() {
             {connectionLabels[connection.status]}
           </span>
         </div>
+        <button
+          className={'icon-button sound-toggle' + (sound.muted ? ' selected' : '')}
+          aria-label={soundAction}
+          title={soundAction + ' · ' + sound.volume + '%'}
+          onClick={() => run(() => window.embodied.setVolume(sound.muted ? sound.volume : 0))}
+        >
+          <Icon name={sound.muted ? 'mute' : 'volume'} />
+        </button>
         <button
           className="icon-button close-panel"
           aria-label="收起浮层"
@@ -163,6 +172,7 @@ export function App() {
         <main className="detail-scroll" key="appearance">
           <AppearancePanel
             visible={snapshot.visible}
+            sound={sound}
             busy={snapshot.agentBusy}
             appearance={snapshot.appearance}
             behaviors={snapshot.behaviors}

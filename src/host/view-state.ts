@@ -10,6 +10,7 @@ import type { Journal } from '../runtime/journal';
 import type { BehaviorPreferences } from '../skins/behavior-settings';
 import type { SkinCatalog } from '../skins/catalog';
 import type { Updater } from '../updates/updater';
+import type { SoundPreferences } from './sound';
 
 interface Context {
   panel: BrowserWindow;
@@ -22,6 +23,7 @@ interface Context {
   settings: Settings;
   skins: SkinCatalog;
   behaviors: BehaviorPreferences;
+  sound: SoundPreferences;
   apiUrl: string;
   dataDirectory: string;
   secureStorage: boolean;
@@ -41,6 +43,7 @@ export function connectViews(context: Context) {
     settings,
     skins,
     behaviors,
+    sound,
     quitting,
   } = context;
   const available = () => !quitting() && !panel.isDestroyed() && panel.isVisible();
@@ -75,6 +78,7 @@ export function connectViews(context: Context) {
   let sent: Pick<Snapshot, 'conversationKey' | 'connection'> | undefined;
   const snapshot = (): Snapshot => ({
     visible: panel.isVisible(),
+    sound: sound.snapshot(),
     ...target(),
     ...appearance(),
     connection: anelf.snapshot(),
@@ -89,6 +93,7 @@ export function connectViews(context: Context) {
   });
   const companion = (): CompanionState => ({
     visible: pet.isVisible(),
+    volume: sound.volume / 100,
     ...anelf.live(),
     ...target(),
     appearance: current(),
@@ -172,6 +177,13 @@ export function connectViews(context: Context) {
     snapshot: restorePanel,
     companion,
     publishAppearance,
+    publishSound() {
+      updatePanel(() => ({ sound: sound.snapshot() }));
+      updatePet({ volume: sound.volume / 100 });
+    },
+    previewVolume(value: number | null) {
+      updatePet({ volume: (value ?? sound.volume) / 100 });
+    },
     watchDraft(enabled: boolean) {
       watchingDraft = enabled;
       if (enabled && available()) panel.webContents.send('app:draft', anelf.live().draft);

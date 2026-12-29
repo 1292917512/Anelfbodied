@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useSliderPreview } from './useSliderPreview';
 import { petSize } from '../../shared/pet-size';
 import { petDisplaySize, type Size } from '../../shared/geometry';
 
@@ -11,36 +12,26 @@ export function AppearanceSizeControl({
   viewport: Size;
   change(scale: number): void;
 }) {
-  const [preview, setPreview] = useState<number>();
-  const sliding = useRef<number | null>(null);
-  const cancelledDrag = useRef(false);
   const saved = Math.round(scale * 100);
-  const percent = preview ?? saved;
   const [draft, setDraft] = useState(String(saved));
   const inputId = useId();
   const min = petSize.minScale * 100,
     max = petSize.maxScale * 100;
+  const { range, current: percent } = useSliderPreview(
+    saved,
+    min,
+    max,
+    (value) => window.embodied.previewScale(value === null ? null : value / 100),
+    (value) => change(value / 100),
+    (value) => setDraft(String(value)),
+  );
   const { diameter, requested, limited } = petDisplaySize(viewport, percent / 100);
   const value = Number(draft);
   const valid = draft.trim() !== '' && Number.isFinite(value) && value >= min && value <= max;
   useEffect(() => setDraft(String(saved)), [saved]);
-  useEffect(
-    () => () => {
-      if (sliding.current !== null) window.embodied.previewScale(null);
-    },
-    [],
-  );
   const apply = (value: number) => {
     setDraft(String(value));
     if (value !== saved) change(value / 100);
-  };
-  const finish = (cancelled = false) => {
-    const pending = sliding.current;
-    if (pending === null) return;
-    sliding.current = null;
-    setPreview(undefined);
-    apply(cancelled ? saved : pending);
-    window.embodied.previewScale(null);
   };
   const commit = () => {
     if (valid) apply(Math.round(value));
@@ -76,48 +67,7 @@ export function AppearanceSizeControl({
           <span>%</span>
         </div>
       </div>
-      <input
-        aria-label="桌宠大小"
-        type="range"
-        min={min}
-        max={max}
-        step="1"
-        value={percent}
-        aria-valuetext={percent + '%'}
-        style={{ '--scale-progress': ((percent - min) / (max - min)) * 100 + '%' } as CSSProperties}
-        onPointerDown={(event) => {
-          if (!event.isPrimary || event.button !== 0) return;
-          cancelledDrag.current = false;
-          sliding.current = percent;
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          if (cancelledDrag.current) return;
-          if (sliding.current === null) return apply(next);
-          sliding.current = next;
-          setPreview(next);
-          setDraft(String(next));
-          window.embodied.previewScale(next / 100);
-        }}
-        onPointerUp={() => {
-          cancelledDrag.current = false;
-          finish();
-        }}
-        onLostPointerCapture={() => {
-          cancelledDrag.current = false;
-          finish();
-        }}
-        onPointerCancel={() => finish(true)}
-        onBlur={() => finish()}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && sliding.current !== null) {
-            event.preventDefault();
-            cancelledDrag.current = true;
-            finish(true);
-          }
-        }}
-      />
+      <input {...range} aria-label="桌宠大小" />
       <div className="size-presets">
         {[100, 200, 300, 500].map((value) => (
           <button

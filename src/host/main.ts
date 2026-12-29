@@ -26,6 +26,7 @@ import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
 import { createRendererDriver } from './renderer-driver';
 import { connectViews } from './view-state';
+import { SoundPreferences, volumeSchema } from './sound';
 import { messageComposer } from './message-composer';
 import { diagnostics } from './diagnostics';
 import { createDesktop } from './desktop';
@@ -114,6 +115,7 @@ async function start(): Promise<void> {
     modelSources,
   );
   const library = new ModelLibrary(join(data, 'model-library.json'), modelSources);
+  const sound = new SoundPreferences(join(data, 'sound.json'));
   const behaviors = new BehaviorPreferences(
     join(data, 'behaviors.json'),
     behaviorRegistry,
@@ -236,6 +238,7 @@ async function start(): Promise<void> {
     settings,
     skins,
     behaviors,
+    sound,
     apiUrl: local.url,
     dataDirectory: storage.data,
     secureStorage:
@@ -276,6 +279,10 @@ async function start(): Promise<void> {
       return action(input);
     });
   handle('app:snapshot', views.snapshot);
+  handle('app:volume', (value) => {
+    sound.set(volumeSchema.parse(value));
+    views.publishSound();
+  });
   handle('app:configure', (input) => connection.configure(input));
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
@@ -398,27 +405,37 @@ async function start(): Promise<void> {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
     views.watchReceipts(enabled === true);
   });
-  let previewingScale = false;
-  const resetScale = () => {
-    if (previewingScale && !petContents.isDestroyed()) petContents.send('pet:preview-scale', null);
-    previewingScale = false;
+  const preview = (
+    name: string,
+    schema: z.ZodType<number>,
+    apply: (value: number | null) => void,
+  ) => {
+    let active = false;
+    const reset = () => {
+      if (active && !petContents.isDestroyed()) apply(null);
+      active = false;
+    };
+    panel.on('hide', reset);
+    panelContents.on('did-start-loading', reset);
+    panelContents.on('render-process-gone', reset);
+    listen(name, (event, value) => {
+      if (
+        event.sender !== panelContents ||
+        event.senderFrame !== panelContents.mainFrame ||
+        petContents.isDestroyed()
+      )
+        return;
+      if (value === null) return reset();
+      const parsed = schema.safeParse(value);
+      if (!parsed.success || !panel.isVisible()) return;
+      active = true;
+      apply(parsed.data);
+    });
   };
-  panel.on('hide', resetScale);
-  panelContents.on('did-start-loading', resetScale);
-  panelContents.on('render-process-gone', resetScale);
-  listen('app:preview-scale', (event, value) => {
-    if (
-      event.sender !== panelContents ||
-      event.senderFrame !== panelContents.mainFrame ||
-      petContents.isDestroyed()
-    )
-      return;
-    if (value === null) return resetScale();
-    const parsed = appearanceSchema.shape.scale.safeParse(value);
-    if (!parsed.success || !panel.isVisible()) return;
-    previewingScale = true;
-    petContents.send('pet:preview-scale', parsed.data);
-  });
+  preview('app:preview-scale', appearanceSchema.shape.scale, (value) =>
+    petContents.send('pet:preview-scale', value),
+  );
+  preview('app:preview-volume', volumeSchema, views.previewVolume);
   listen('app:show', (event, input: unknown, target) => {
     const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);
     if (!view.success || (event.sender !== petContents && event.sender !== panelContents)) return;

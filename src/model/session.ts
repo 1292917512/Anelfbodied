@@ -7,6 +7,7 @@ import { waitFor } from './renderer';
 export class ModelSession {
   private instance?: ModelInstance;
   private visible = true;
+  private volume = 1;
   private lifetime = new AbortController();
   private ambientAbort?: AbortController;
   private command?: AbortController;
@@ -32,6 +33,12 @@ export class ModelSession {
     if (this.visible === visible) return;
     this.visible = visible;
     this.instance?.setVisible?.(visible);
+    this.instance?.setVolume?.(visible ? this.volume : 0);
+  }
+  setVolume(volume: number) {
+    if (volume === this.volume) return;
+    this.volume = volume;
+    if (this.visible) this.instance?.setVolume?.(volume);
   }
   look(x: number, y: number): boolean {
     return !this.lifetime.signal.aborted && !this.error && !!this.instance?.look?.(x, y);
@@ -47,6 +54,7 @@ export class ModelSession {
     }
     this.instance = instance;
     if (!this.visible) instance.setVisible?.(false);
+    instance.setVolume?.(this.visible ? this.volume : 0);
     await this.ambient(this.behavior);
   }
   async ambient(behavior: string, restart = false): Promise<void> {

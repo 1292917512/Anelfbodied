@@ -9,6 +9,7 @@ const paths = {
   reset: 'M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7',
   right: 'm9 5 7 7-7 7',
   volume: 'M3 9h4l5-4v14l-5-4H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
+  mute: 'M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6',
   history: 'M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7M12 7v5l3 2',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
   close: 'm6 6 12 12M6 18 18 6',

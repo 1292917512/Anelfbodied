@@ -19,9 +19,17 @@ interface Playback {
 /** Owns one decoded voice track. Metering only reads this model's own playback. */
 export class ModelAudio {
   private context?: AudioContext;
+  private output?: GainNode;
+  private volume = 1;
   private current?: Playback;
   private generation = 0;
   private level = 0;
+  setVolume(volume: number) {
+    this.volume = Math.min(1, Math.max(0, volume));
+    if (this.output && this.context) {
+      this.output.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.01);
+    }
+  }
   async play(url: string, signal: AbortSignal, meterVoice = false): Promise<void> {
     signal.throwIfAborted();
     this.stop();
@@ -64,7 +72,14 @@ export class ModelAudio {
     };
     signal.addEventListener('abort', abort, { once: true });
     try {
-      node.connect(context.destination);
+      if (!this.output) {
+        const output = context.createGain();
+        output.gain.value = this.volume;
+        output.connect(context.destination);
+        this.output = output;
+      }
+      node.connect(this.output);
+      // Meter the source before the output gain so muting never changes lip motion.
       if (meter) node.connect(meter);
       node.start();
     } catch (error) {
@@ -96,6 +111,8 @@ export class ModelAudio {
   }
   dispose(): void {
     this.stop();
+    this.output?.disconnect();
+    this.output = undefined;
     void this.context?.close();
     this.context = undefined;
   }

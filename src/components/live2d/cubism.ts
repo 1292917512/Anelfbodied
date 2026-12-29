@@ -193,6 +193,9 @@ class CubismActor extends CubismUserModel {
     if (source.sound && !this.muted)
       await this.audio.play(source.sound, signal, this.face.mouth.length > 0);
   }
+  setVolume(volume: number) {
+    this.audio.setVolume(volume);
+  }
   look(x: number, y: number) {
     return this.face.look(x, y);
   }
@@ -343,6 +346,7 @@ export const live2dRenderer: ModelRenderer = {
       signal.throwIfAborted();
       return {
         setVisible,
+        setVolume: (volume) => actor.setVolume(volume),
         look: (x, y) => actor.look(x, y),
         hitMask: () => {
           requestedAt = performance.now();

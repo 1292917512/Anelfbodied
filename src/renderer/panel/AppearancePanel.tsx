@@ -8,12 +8,16 @@ import { ModelView } from '../components/ModelView';
 import type { ModelCapabilities } from '../../protocol/model';
 import { ModelLibraryPanel } from './ModelLibraryPanel';
 import { AppearanceSizeControl } from './AppearanceSizeControl';
+import { hasAudio } from '../../model/action-search';
+import type { SoundSettings } from '../../contracts/client';
+import { useSliderPreview } from './useSliderPreview';
 import { BehaviorPanel } from './BehaviorPanel';
 import type { BehaviorSettings } from '../../behavior/settings';
 import type { Size } from '../../shared/geometry';
 
 export function AppearancePanel({
   appearance,
+  sound,
   run,
   model,
   viewport,
@@ -24,12 +28,20 @@ export function AppearancePanel({
   visible: boolean;
   busy: boolean;
   appearance: Appearance;
+  sound: SoundSettings;
   viewport: Size;
   model?: ModelCapabilities;
   behaviors: BehaviorSettings;
   run: (task: () => Promise<unknown>) => void;
 }) {
   const selected = appearance.skins.find((skin) => skin.id === appearance.skinId)!;
+  const volume = useSliderPreview(
+    sound.muted ? 0 : sound.volume,
+    0,
+    100,
+    window.embodied.previewVolume,
+    (next) => run(() => window.embodied.setVolume(next)),
+  );
   const [type, setType] = useState('all');
   const [confirm, setConfirm] = useState('');
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -114,6 +126,17 @@ export function AppearancePanel({
             run(() => window.embodied.setAppearance({ skinId: appearance.skinId, scale }))
           }
         />
+        {selected.actions.some(hasAudio) && (
+          <label className="sound-level">
+            桌宠音量
+            <input
+              {...volume.range}
+              aria-label="桌宠音量"
+              aria-valuetext={volume.current ? volume.current + '%' : '静音'}
+            />
+            <span>{volume.current ? volume.current + '%' : '静音'}</span>
+          </label>
+        )}
         <BehaviorPanel
           key={'behavior-' + selected.id}
           skin={selected}

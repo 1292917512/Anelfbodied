@@ -425,9 +425,36 @@ test('Live2D meters only authored model sound and releases the analyser on cance
   const descriptor = (await (await request('/v1/capabilities')).json()).model as ModelCapabilities;
   const voice = descriptor.actions.find((action) => action.kind === 'sound')!;
   expect(voice.hasAudio).toBe(true);
+  const volume = panel.getByRole('slider', { name: '桌宠音量' });
+  await volume.press('Home');
+  await expect(volume).toHaveValue('0');
+  for (let i = 1; i <= 4; i++) {
+    await volume.press('PageUp');
+    await expect(volume).toHaveValue(String(i * 10));
+  }
+  await volume.scrollIntoViewIfNeeded();
+  const region = (await volume.boundingBox())!;
+  await panel.mouse.move(region.x + region.width * 0.85, region.y + region.height / 2);
+  await panel.mouse.down();
+  await expect.poll(async () => Number(await volume.inputValue())).toBeGreaterThan(70);
+  await panel.keyboard.press('Escape');
+  await panel.mouse.up();
+  await expect(volume).toHaveValue('40');
+  await panel.getByRole('button', { name: '桌宠静音' }).click();
+  await expect(volume).toHaveValue('0');
+  expect(JSON.parse(await readFile(join(data, 'sound.json'), 'utf8'))).toEqual({
+    volume: 40,
+    muted: true,
+  });
   await pet.evaluate(() => {
     const state = { reads: 0, peak: 0, disconnected: 0 };
     Reflect.set(window, 'meterStats', state);
+    const gain = AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain = function () {
+      const result = gain.call(this);
+      Reflect.set(window, 'modelGain', result.gain);
+      return result;
+    };
     const read = AnalyserNode.prototype.getFloatTimeDomainData;
     AnalyserNode.prototype.getFloatTimeDomainData = function (buffer) {
       read.call(this, buffer);
@@ -453,6 +480,15 @@ test('Live2D meters only authored model sound and releases the analyser on cance
   );
   await expect.poll(async () => (await stats()).reads).toBeGreaterThan(2);
   await expect.poll(async () => (await stats()).peak).toBeGreaterThan(0.05);
+  const gain = () => pet.evaluate(() => (Reflect.get(window, 'modelGain') as AudioParam).value);
+  expect(await gain()).toBe(0);
+  await panel.getByRole('button', { name: '恢复桌宠声音' }).click();
+  await expect(volume).toHaveValue('40');
+  await expect.poll(gain).toBeCloseTo(0.4, 2);
+  expect((await stats()).disconnected).toBe(0);
+  expect((await (await request('/v1/capabilities')).json()).model.revision).toBe(
+    descriptor.revision,
+  );
   await request('/v1/cancel', { id: 'meter' });
   await expect.poll(async () => (await stats()).disconnected).toBe(1);
   const count = (await stats()).reads;

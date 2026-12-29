@@ -48,6 +48,8 @@ const bridge: DesktopBridge = {
   showPanel: (view = 'settings', replyId) => ipcRenderer.send('app:show', view, replyId),
   hidePanel: () => ipcRenderer.send('app:hide'),
   setAppearance: (preference) => ipcRenderer.invoke('app:appearance', preference),
+  setVolume: (value) => ipcRenderer.invoke('app:volume', value),
+  previewVolume: (value) => ipcRenderer.send('app:preview-volume', value),
   previewScale: (value) => ipcRenderer.send('app:preview-scale', value),
   onScalePreview: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, value: number | null) => callback(value);

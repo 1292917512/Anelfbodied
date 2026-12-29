@@ -99,6 +99,11 @@ describe('model audio isolation', () => {
       disconnect,
     }));
     const close = vi.fn();
+    const output = {
+      gain: { value: 1, setTargetAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
     vi.stubGlobal('fetch', async () => new Response(new ArrayBuffer(16)));
     vi.stubGlobal(
       'AudioContext',
@@ -107,6 +112,8 @@ describe('model audio isolation', () => {
         resume = async () => {};
         close = close;
         createAnalyser = analyser;
+        currentTime = 12;
+        createGain = () => output;
         createBufferSource() {
           const node = {
             connect: vi.fn(),
@@ -120,8 +127,23 @@ describe('model audio isolation', () => {
         }
       },
     );
-    return { nodes, analyser, disconnect, close, audio: new ModelAudio() };
+    return { nodes, analyser, disconnect, close, output, audio: new ModelAudio() };
   }
+  it('meters before the shared output gain and changes volume during playback', async () => {
+    const { audio, nodes, output } = fixture();
+    audio.setVolume(0);
+    const signal = new AbortController().signal;
+    await audio.play('muted', signal, true);
+    expect(output.gain.value).toBe(0);
+    expect(audio.amplitude(0.06)).toBeGreaterThan(0.4);
+    audio.setVolume(0.35);
+    expect(output.gain.setTargetAtTime).toHaveBeenCalledWith(0.35, 12, 0.01);
+    expect(nodes[0]!.stop).not.toHaveBeenCalled();
+    await audio.play('two', signal);
+    expect(output.connect).toHaveBeenCalledOnce();
+    audio.dispose();
+    expect(output.disconnect).toHaveBeenCalledOnce();
+  });
   it('an obsolete abort or end event cannot stop the replacement sound', async () => {
     const { nodes, analyser, disconnect, close, audio } = fixture();
     const old = new AbortController(),

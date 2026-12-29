@@ -27,8 +27,13 @@ export interface PanelReceipt extends Receipt {
   steps?: Action['action'][];
   source: 'agent' | 'channel' | 'preview';
 }
+export interface SoundSettings {
+  muted: boolean;
+  volume: number;
+}
 export interface Snapshot {
   visible: boolean;
+  sound: SoundSettings;
   connection: ConnectionState;
   receipts: PanelReceipt[];
   agentBusy: boolean;
@@ -69,6 +74,7 @@ export interface CompanionState extends Pick<
   replyId?: string;
   placement?: PetPlacement;
   active: boolean;
+  volume?: number;
   appearance?: { skin: Skin; scale: number; revision: string };
 }
 export interface DesktopBridge {
@@ -96,6 +102,8 @@ export interface DesktopBridge {
   onCompanion(callback: (state: Partial<CompanionState>) => void): () => void;
   onView(callback: (view: PanelView, replyId?: string) => void): () => void;
   setAppearance(preference: { skinId: string; scale: number }): Promise<void>;
+  setVolume(value: number): Promise<void>;
+  previewVolume(value: number | null): void;
   previewScale(value: number | null): void;
   onScalePreview(callback: (value: number | null) => void): () => void;
   setBehaviors(patch: BindingPatch): Promise<void>;
