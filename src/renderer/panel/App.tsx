@@ -41,6 +41,23 @@ export function App() {
       setSnapshot(next);
     });
     const offView = window.embodied.onView(navigate);
+    const reveal = (event: Event) => {
+      const section = event.target;
+      if (!(section instanceof HTMLDetailsElement) || !section.open) return;
+      requestAnimationFrame(() => {
+        const host = section.closest('.detail-scroll');
+        const heading = section.querySelector('summary');
+        if (!section.open || !host || !heading) return;
+        const space = host.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom;
+        if (space < Math.min(155, section.offsetHeight - heading.offsetHeight)) {
+          heading.scrollIntoView({
+            block: 'start',
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+          });
+        }
+      });
+    };
+    document.addEventListener('toggle', reveal, true);
     const keyboard = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
       if (event.key === 'Escape') window.embodied.hidePanel();
@@ -61,6 +78,7 @@ export function App() {
       changed = true;
       off();
       offView();
+      document.removeEventListener('toggle', reveal, true);
       window.removeEventListener('keydown', keyboard);
     };
   }, []);
@@ -142,6 +160,9 @@ export function App() {
       {view === 'appearance' && (
         <main className="detail-scroll" key="appearance">
           <AppearancePanel
+            busy={snapshot.receipts.some(
+              (r) => r.source !== 'preview' && (r.status === 'running' || r.status === 'accepted'),
+            )}
             appearance={snapshot.appearance}
             behaviors={snapshot.behaviors}
             model={snapshot.model}

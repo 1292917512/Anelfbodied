@@ -32,6 +32,7 @@ import { SkinCatalog } from '../skins/catalog';
 import { ModelLibrary } from '../skins/library';
 import { modelSources } from '../composition/model-sources';
 import { registerAppearance } from './appearance';
+import { appearanceSchema } from '../model/schema';
 import { PointerBoundary } from './pointer-boundary';
 import { PetDrag } from './pet-drag';
 import { prepareStorage } from './storage';
@@ -286,6 +287,7 @@ async function start(): Promise<void> {
     );
     const pending: Promise<unknown>[] = [
       anelf.stop(),
+      stopPreview(),
       ...[...sessions].map((session) => controller.cancel('external', { session })),
     ];
     const results = await Promise.allSettled(pending);
@@ -363,7 +365,7 @@ async function start(): Promise<void> {
   });
   handle('app:stop', stop, true);
   handle('pet:snapshot', companion, true);
-  registerAppearance(handle, {
+  const stopPreview = registerAppearance(handle, {
     panel,
     skins,
     behaviors,
@@ -404,6 +406,27 @@ async function start(): Promise<void> {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
     watchingDraft = enabled === true;
     if (watchingDraft && panel.isVisible()) panelContents.send('app:draft', anelf.live().draft);
+  });
+  let previewingScale = false;
+  const resetScale = () => {
+    if (previewingScale && !petContents.isDestroyed()) petContents.send('pet:preview-scale', null);
+    previewingScale = false;
+  };
+  panel.on('hide', resetScale);
+  panelContents.on('did-start-loading', resetScale);
+  panelContents.on('render-process-gone', resetScale);
+  listen('app:preview-scale', (event, value) => {
+    if (
+      event.sender !== panelContents ||
+      event.senderFrame !== panelContents.mainFrame ||
+      petContents.isDestroyed()
+    )
+      return;
+    if (value === null) return resetScale();
+    const parsed = appearanceSchema.shape.scale.safeParse(value);
+    if (!parsed.success || !panel.isVisible()) return;
+    previewingScale = true;
+    petContents.send('pet:preview-scale', parsed.data);
   });
   listen('app:show', (event, input: unknown) => {
     const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);

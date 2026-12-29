@@ -33,7 +33,7 @@
 .model-placeholder small {
   position: absolute;
   bottom: 0;
-  font-size: 10px;
+  font-size: 11px;
   background: #fff9;
   border-radius: 8px;
   padding: 2px 6px;
@@ -51,10 +51,10 @@
   animation: model-loading 2s linear infinite;
 }
 .model-placeholder.failed {
-  color: #9d7155;
+  color: var(--red);
 }
 .model-status.error {
-  color: #9d7155;
+  color: var(--red);
 }
 .model-status button {
   margin: 8px 0;
@@ -91,54 +91,18 @@
   flex: 1;
   min-width: 0;
   padding: 8px;
-  border: 1px solid #d8dece;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fffdf6;
+  background: var(--paper);
   color: inherit;
 }
 .model-status {
   margin: 14px 0;
   font-size: 12px;
-  color: #66765c;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
-.model-actions {
-  font-size: 12px;
-}
-.model-action-list {
-  display: grid;
-  gap: 6px;
-  max-height: 240px;
-  overflow: auto;
-  padding: 4px 0;
-}
-.model-action-list button {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: space-between;
-  text-align: left;
-  padding: 9px 12px;
-}
-.model-action-list span {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.model-action-list small {
-  color: #899780;
-  font-size: 10px;
-}
-.model-action-list .action-name {
-  display: block;
-  font-size: 9px;
-  margin-top: 3px;
-}
-.model-library {
-  margin: 0;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-}
+
 .model-library summary {
   cursor: pointer;
 }
@@ -171,8 +135,8 @@
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
-  color: #7e8a75;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .library-models {
   max-height: 340px;
@@ -197,12 +161,12 @@
 }
 .library-model small {
   display: block;
-  color: #87917d;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
 .model-library-error {
-  color: #9d7155;
+  color: var(--red);
   overflow-wrap: anywhere;
 }

@@ -1484,6 +1484,11 @@ test('imports a sprite skin, changes scale and switches back without interruptin
     .poll(() => pet.locator('.pet-body').evaluate((element) => element.clientWidth))
     .toBe(210);
   await panel.getByRole('button', { name: '移除皮肤', exact: true }).click();
+  await expect(panel.getByRole('group', { name: '确认移除皮肤' })).toBeVisible();
+  await panel.keyboard.press('Escape');
+  await expect(panel.getByRole('group', { name: '确认移除皮肤' })).not.toBeVisible();
+  await panel.getByRole('button', { name: '移除皮肤', exact: true }).click();
+  await panel.getByRole('button', { name: '确认移除', exact: true }).click();
   await expect(pet.getByAltText('Anelf · 银蓝猫耳')).toBeVisible();
   expect((await (await request('/v1/receipts/skin-live')).json()).status).toBe('running');
   await request('/v1/cancel', { id: 'skin-live' });
@@ -1508,6 +1513,134 @@ test('imports a sprite skin, changes scale and switches back without interruptin
       return bounds.right <= innerWidth && bounds.bottom <= innerHeight;
     }),
   ).toBe(true);
+});
+
+test('large action lists filter, preview in isolation and yield to agent commands', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'pet-library-preview-'));
+  await copyFile('src/renderer/public/skins/anelf/idle.png', join(source, 'pet.png'));
+  const actions = Object.fromEntries(
+    Array.from({ length: 60 }, (_, i) => [
+      'action-' + i,
+      {
+        source: i % 2 ? 'animation' : 'pose',
+        description: i === 59 ? '特别回应' : '试播动作 ' + i,
+        durationMs: 15000,
+      },
+    ]),
+  );
+  await writeFile(
+    join(source, 'manifest.json'),
+    JSON.stringify({
+      version: 2,
+      id: 'action-preview',
+      name: '动作试播',
+      type: 'png',
+      model: {
+        animations: {
+          pose: { file: 'pet.png', frames: 1 },
+          animation: { file: 'pet.png', columns: 2, frames: 4, fps: 5 },
+        },
+      },
+      actions,
+      bindings: { idle: 'action-0' },
+    }),
+  );
+  await app.evaluate(({ dialog }, directory) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+  }, source);
+  await openSettings();
+  await panel.keyboard.press('Control+4');
+  await panel.locator('.skin-chooser > summary').click();
+  await panel.getByRole('button', { name: '导入皮肤文件夹' }).click();
+  await expect(panel.locator('.appearance-hero h2')).toHaveText('动作试播');
+  await expect(panel.locator('.appearance-hero .model-status')).toHaveText('已就绪');
+  const behavior = panel.locator('.behavior-settings > summary');
+  await behavior.click();
+  await panel.getByLabel('筛选可选动作').fill('特别');
+  const touch = panel.getByLabel('触摸动作', { exact: true });
+  await touch.selectOption(JSON.stringify('action-59'));
+  await expect(touch).toHaveValue(JSON.stringify('action-59'));
+  await panel.getByRole('button', { name: '试播触摸', exact: true }).click();
+  await expect(panel.locator('.appearance-hero')).toHaveAttribute('data-preview', 'touch');
+  await expect(panel.locator('.appearance-hero')).toBeInViewport({ ratio: 0.95 });
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
+  await panel.getByRole('button', { name: '停止试播触摸' }).click();
+  await panel.getByRole('button', { name: '恢复触摸默认设置' }).click();
+  await expect(touch).toHaveValue('default');
+  await behavior.click();
+  await panel.locator('.model-actions summary').click();
+  const rows = panel.locator('.model-action-list button[aria-pressed]');
+  await expect(rows).toHaveCount(20);
+  await panel.getByRole('button', { name: /显示更多/ }).click();
+  await expect(rows).toHaveCount(40);
+  await panel.getByLabel('动作类别').selectOption('animation');
+  await panel.getByLabel('搜索动作').fill('特别');
+  await expect(rows).toHaveCount(1);
+  await panel.getByRole('button', { name: '预览 特别回应' }).click();
+  const stop = panel.getByRole('button', { name: '停止预览', exact: true });
+  await expect(stop).toBeVisible();
+  await expect
+    .poll(async () => (await panel.evaluate(() => window.embodied.snapshot())).receipts[0])
+    .toMatchObject({ source: 'preview', status: 'running' });
+  expect((await (await request('/v1/receipts')).json()).receipts).toEqual([]);
+  await stop.click();
+  await expect(stop).not.toBeVisible();
+  await expect(rows).toBeEnabled();
+  await rows.click();
+  await expect(stop).toBeVisible();
+  await request(
+    '/v1/commands',
+    command('agent-wins', [{ action: 'say', text: '正式任务优先', durationMs: 30000 }]),
+  );
+  await expect(pet.getByText('正式任务优先')).toBeVisible({ timeout: 4500 });
+  await expect(stop).not.toBeVisible();
+  await expect(rows).toBeDisabled();
+  await panel.evaluate(() => window.embodied.stopPreview());
+  expect((await (await request('/v1/receipts/agent-wins')).json()).status).toBe('running');
+  await request('/v1/cancel', { id: 'agent-wins' });
+  await expect(rows).toBeEnabled();
+  await rows.click();
+  await expect(stop).toBeVisible();
+  await panel.keyboard.press('Control+2');
+  await expect
+    .poll(async () => (await panel.evaluate(() => window.embodied.snapshot())).receipts[0])
+    .toMatchObject({ source: 'preview', status: 'cancelled' });
+});
+
+test('size slider previews on the pet, saves once on release and supports escape', async () => {
+  await openSettings();
+  await panel.keyboard.press('Control+4');
+  await panel.getByRole('button', { name: '设为 200%' }).click();
+  const saved = async () => JSON.parse(await readFile(join(data, 'appearance.json'), 'utf8')).scale;
+  await expect.poll(saved).toBe(2);
+  const slider = panel.getByRole('slider', { name: '桌宠大小' });
+  const box = (await slider.boundingBox())!;
+  const move = (percent: number, steps = 1) =>
+    panel.mouse.move(box.x + percent * box.width, box.y + box.height / 2, { steps });
+  const width = () => pet.locator('.pet-body').evaluate((e) => e.clientWidth);
+  await expect.poll(width).toBe(280);
+  await move(0.2);
+  await panel.mouse.down();
+  await move(0.6, 18);
+  await expect.poll(width).toBeGreaterThan(300);
+  expect(await saved()).toBe(2);
+  expect((await panel.evaluate(() => window.embodied.snapshot())).appearance.scale).toBe(2);
+  const value = Number(await slider.inputValue()) / 100;
+  await panel.mouse.up();
+  await expect.poll(saved).toBe(value);
+  await move(0.6);
+  await panel.mouse.down();
+  await move(0.1, 9);
+  await expect.poll(width).toBeLessThan(250);
+  await panel.keyboard.press('Escape');
+  await move(0.16, 3);
+  await panel.mouse.up();
+  await expect(slider).toBeVisible();
+  await expect.poll(width).toBeGreaterThan(300);
+  await expect(slider).toHaveValue(String(Math.round(value * 100)));
+  expect(await saved()).toBe(value);
+  await slider.press('Home');
+  await expect.poll(saved).toBe(0.25);
 });
 
 test('size controls allow precise large models and fit smaller screens without losing settings', async () => {

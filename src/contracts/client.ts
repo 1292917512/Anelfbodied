@@ -75,10 +75,13 @@ export interface DesktopBridge {
   onCompanion(callback: (state: CompanionState) => void): () => void;
   onView(callback: (view: PanelView) => void): () => void;
   setAppearance(preference: { skinId: string; scale: number }): Promise<void>;
+  previewScale(value: number | null): void;
+  onScalePreview(callback: (value: number | null) => void): () => void;
   setBehaviors(patch: BindingPatch): Promise<void>;
   importSkin(): Promise<void>;
   modelLibrary(request: ModelLibraryRequest): Promise<ModelLibrarySnapshot>;
-  previewAction(name: string): Promise<void>;
+  previewAction(name: string, revision: string): Promise<void>;
+  stopPreview(): Promise<void>;
   reloadModel(): Promise<void>;
   removeSkin(id: string): Promise<void>;
   openLocation(location: 'data' | 'skins' | 'skin-guide'): Promise<void>;

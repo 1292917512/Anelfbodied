@@ -29,10 +29,17 @@ const bridge: DesktopBridge = {
   showPanel: (view = 'settings') => ipcRenderer.send('app:show', view),
   hidePanel: () => ipcRenderer.send('app:hide'),
   setAppearance: (preference) => ipcRenderer.invoke('app:appearance', preference),
+  previewScale: (value) => ipcRenderer.send('app:preview-scale', value),
+  onScalePreview: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, value: number | null) => callback(value);
+    ipcRenderer.on('pet:preview-scale', handler);
+    return () => ipcRenderer.removeListener('pet:preview-scale', handler);
+  },
   setBehaviors: (patch) => ipcRenderer.invoke('app:behaviors', patch),
   importSkin: () => ipcRenderer.invoke('app:import-skin'),
   modelLibrary: (request) => ipcRenderer.invoke('app:model-library', request),
-  previewAction: (name) => ipcRenderer.invoke('app:preview-action', name),
+  previewAction: (name, revision) => ipcRenderer.invoke('app:preview-action', { name, revision }),
+  stopPreview: () => ipcRenderer.invoke('app:stop-preview'),
   reloadModel: () => ipcRenderer.invoke('app:reload-model'),
   removeSkin: (id) => ipcRenderer.invoke('app:remove-skin', id),
   openLocation: (location) => ipcRenderer.invoke('app:open-location', location),

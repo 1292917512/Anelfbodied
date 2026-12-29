@@ -99,6 +99,7 @@ export class SkinCatalog {
   select(input: unknown): void {
     const selected = appearanceSchema.parse(input);
     if (!this.packs.has(selected.skinId)) throw new Error('皮肤不存在');
+    if (this.selected.skinId === selected.skinId && this.selected.scale === selected.scale) return;
     writeFileSync(`${this.settings}.tmp`, JSON.stringify(selected), { mode: 0o600 });
     renameSync(`${this.settings}.tmp`, this.settings);
     this.selected = selected;

@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { SkinCatalog } from '../skins/catalog';
 import type { ModelLibrary } from '../skins/library';
 import type { ModelSourceProvider } from '../model/source';
-import type { ControlService } from '../runtime/ports';
+import type { Controller } from '../runtime/controller';
+import type { Receipt } from '../protocol/schema';
 import type { BehaviorPreferences } from '../skins/behavior-settings';
 
 /** Connects local appearance controls to the catalog and the shared command service. */
@@ -17,12 +18,12 @@ export function registerAppearance(
     bindingsChanged(bindings: Record<string, string>): void;
     library: ModelLibrary;
     sources: readonly ModelSourceProvider[];
-    control: ControlService;
+    control: Controller;
     activate(): void;
     publish(): void;
     scale(value: number): void;
   },
-): void {
+): () => Promise<void> {
   const { panel, skins, library, sources, control, activate, publish, scale } = context;
   handle('app:behaviors', (input) => {
     const skin = skins.current().skin;
@@ -50,24 +51,46 @@ export function registerAppearance(
     if (!picked.canceled && picked.filePaths[0]) select(skins.import(picked.filePaths[0]));
   });
   handle('app:reload-model', activate);
+  let previewId: string | undefined;
+  const stopPreview = async () => {
+    if (previewId) await control.cancel('preview', { id: previewId });
+  };
+  // A preview never queues behind a task and gives way when a real task arrives.
+  control.on('receipt', (receipt: Receipt, owner: string) => {
+    if (owner !== 'preview' && receipt.status === 'accepted') void stopPreview();
+  });
+  panel.on('hide', stopPreview);
+  panel.webContents.on('did-start-loading', stopPreview);
+  panel.webContents.on('render-process-gone', stopPreview);
+  handle('app:stop-preview', stopPreview);
   handle('app:preview-action', async (input) => {
-    const name = z.string().parse(input),
-      model = control.capabilities().model;
+    const { name, revision } = z
+      .object({ name: z.string(), revision: z.string() })
+      .strict()
+      .parse(input);
+    if (control.active) throw new Error('桌宠正在执行动作，请等当前动作结束后再预览。');
+    const model = control.models.snapshot();
     const action = model?.actions.find((item) => item.name === name);
-    if (!model || !action) throw new Error('动作不存在');
+    if (!model || !action || model.revision !== revision)
+      throw new Error('形象已更换，请重新选择动作。');
     const id = randomUUID();
-    control.submit('external', {
-      protocol: 'desktop-pet/1',
-      id,
-      session: `preview-${id}`,
-      expiresAt: Date.now() + action.durationMs + 5000,
-      commands: [
-        { action: 'perform', name, revision: model.revision, durationMs: action.durationMs },
-      ],
-    });
-    const receipt = await control.wait('external', id);
-    if (receipt.status === 'failed' || receipt.status === 'unknown')
-      throw new Error(receipt.detail ?? '动作未完成');
+    previewId = id;
+    try {
+      control.submit('preview', {
+        protocol: 'desktop-pet/1',
+        id,
+        session: `preview-${id}`,
+        expiresAt: Date.now() + action.durationMs + 5000,
+        commands: [
+          { action: 'perform', name, revision: model.revision, durationMs: action.durationMs },
+        ],
+      });
+      const receipt = await control.wait('preview', id);
+      if (receipt.status === 'failed' || receipt.status === 'unknown')
+        throw new Error(receipt.detail ?? '动作未完成');
+    } finally {
+      if (previewId === id) previewId = undefined;
+    }
   });
   handle('app:remove-skin', (input) => {
     const previous = skins.current().skin.id;
@@ -109,4 +132,5 @@ export function registerAppearance(
       ? library.add({ provider: provider.id, path: picked.filePaths[0] })
       : library.snapshot();
   });
+  return stopPreview;
 }

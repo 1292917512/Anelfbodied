@@ -49,7 +49,8 @@ export function Pet() {
   const model = useRef<ModelSession | undefined>(undefined);
   const pointer = usePointerRegions(() => model.current?.hitMask());
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const scale = companion.appearance?.scale ?? 1;
+  const [scalePreview, setScalePreview] = useState<number | null>(null);
+  const scale = scalePreview ?? companion.appearance?.scale ?? 1;
   const skin = companion.appearance?.skin;
   const { diameter } = petDisplaySize(size, scale);
   const placementContext = useRef({ size, scale });
@@ -153,6 +154,7 @@ export function Pet() {
       runtime.dispatch(order);
     });
     const offState = window.embodied.onCompanion(setCompanion);
+    const offPreview = window.embodied.onScalePreview(setScalePreview);
     const offDraft = window.embodied.onDraft((draft) =>
       setCompanion((previous) => (previous.draft === draft ? previous : { ...previous, draft })),
     );
@@ -165,6 +167,7 @@ export function Pet() {
       clearTimeout(noticeTimer.current);
       off();
       offState();
+      offPreview();
       offDraft();
       runtime.dispose();
     };

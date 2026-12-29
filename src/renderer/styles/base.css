@@ -70,56 +70,66 @@ input[aria-invalid='true'] {
 summary {
   cursor: pointer;
 }
-.disclosure {
-  padding: 16px 0;
+.disclosure,
+.model-library {
   border-top: 1px solid var(--line);
   font-size: 12px;
+  padding: 0;
 }
 .disclosure > summary,
 .model-library > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 47px;
+  padding: 8px 4px 8px 1px;
+  list-style: none;
+  font-weight: 550;
+  font-size: 13px;
+  user-select: none;
   color: var(--ink);
-  line-height: 1.5;
+  transition: color 0.18s;
+}
+:is(.disclosure, .model-library) > summary:hover,
+:is(.disclosure, .model-library)[open] > summary {
+  color: var(--green);
+}
+:is(.disclosure, .model-library) > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.22s var(--ease);
+  margin-left: auto;
+  margin-right: 3px;
+}
+:is(.disclosure, .model-library)[open] > summary::after {
+  transform: translateY(-2px) rotate(45deg);
 }
 .disclosure > summary small,
 .model-library > summary small {
   color: var(--muted);
-  font-size: 10px;
-  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
 }
-.disclosure[open] > summary {
-  margin-bottom: 12px;
+:is(.disclosure, .model-library)[open] {
+  padding-bottom: 14px;
+}
+:is(.disclosure, .model-library)[open]::details-content {
+  animation: enter-view 0.2s var(--ease);
 }
 .connection-advanced {
-  margin-top: 12px;
-  padding-top: 11px;
-  padding-bottom: 0;
+  margin-top: 9px;
 }
-.behavior-mappings {
-  display: grid;
-  gap: 14px;
+.connection-advanced > summary {
+  min-height: 37px;
+  font-size: 12px;
 }
-.behavior-mappings label {
-  display: grid;
-  grid-template-columns: minmax(86px, 0.85fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-}
-.behavior-mappings small {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-  line-height: 1.5;
-  margin-top: 4px;
-}
-.behavior-mappings select {
-  width: 100%;
-  padding: 9px 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--ink);
-  background: var(--paper);
-  font-size: 11px;
-}
+
 input,
 textarea {
   width: 100%;

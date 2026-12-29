@@ -51,7 +51,7 @@ export function ModelLibraryPanel() {
   };
   const models =
     catalog?.models.filter((model) =>
-      `${model.name} ${model.format}`.toLowerCase().includes(search.toLowerCase()),
+      `${model.name} ${model.format}`.toLowerCase().includes(search.trim().toLowerCase()),
     ) ?? [];
   return (
     <details
@@ -133,6 +133,7 @@ export function ModelLibraryPanel() {
         </p>
       ))}
       <input
+        type="search"
         aria-label="搜索模型库"
         placeholder="搜索模型名称"
         value={search}
@@ -164,7 +165,9 @@ export function ModelLibraryPanel() {
       </div>
       {!busy && !models.length && (
         <p className="hint">
-          没有找到可用模型。可添加 Live2DViewerEX 目录、原生模型目录或导出的 WPK / LPK 文件。
+          {search.trim()
+            ? '没有匹配的模型，试试其他关键词。'
+            : '没有找到可用模型。可添加 Live2DViewerEX 目录、原生模型目录或导出的 WPK / LPK 文件。'}
         </p>
       )}
       {models.length > limit && (

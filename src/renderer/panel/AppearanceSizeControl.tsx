@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { petSize } from '../../shared/pet-size';
 import { petDisplaySize, type Size } from '../../shared/geometry';
 
@@ -11,18 +11,36 @@ export function AppearanceSizeControl({
   viewport: Size;
   change(scale: number): void;
 }) {
-  const percent = Math.round(scale * 100);
-  const [draft, setDraft] = useState(String(percent));
+  const [preview, setPreview] = useState<number>();
+  const sliding = useRef<number | null>(null);
+  const cancelledDrag = useRef(false);
+  const saved = Math.round(scale * 100);
+  const percent = preview ?? saved;
+  const [draft, setDraft] = useState(String(saved));
   const inputId = useId();
   const min = petSize.minScale * 100,
     max = petSize.maxScale * 100;
-  const { diameter, requested, limited } = petDisplaySize(viewport, scale);
+  const { diameter, requested, limited } = petDisplaySize(viewport, percent / 100);
   const value = Number(draft);
   const valid = draft.trim() !== '' && Number.isFinite(value) && value >= min && value <= max;
-  useEffect(() => setDraft(String(percent)), [percent]);
+  useEffect(() => setDraft(String(saved)), [saved]);
+  useEffect(
+    () => () => {
+      if (sliding.current !== null) window.embodied.previewScale(null);
+    },
+    [],
+  );
   const apply = (value: number) => {
     setDraft(String(value));
-    if (value !== percent) change(value / 100);
+    if (value !== saved) change(value / 100);
+  };
+  const finish = (cancelled = false) => {
+    const pending = sliding.current;
+    if (pending === null) return;
+    sliding.current = null;
+    setPreview(undefined);
+    apply(cancelled ? saved : pending);
+    window.embodied.previewScale(null);
   };
   const commit = () => {
     if (valid) apply(Math.round(value));
@@ -65,7 +83,40 @@ export function AppearanceSizeControl({
         max={max}
         step="1"
         value={percent}
-        onChange={(event) => apply(Number(event.target.value))}
+        aria-valuetext={percent + '%'}
+        style={{ '--scale-progress': ((percent - min) / (max - min)) * 100 + '%' } as CSSProperties}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          cancelledDrag.current = false;
+          sliding.current = percent;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (cancelledDrag.current) return;
+          if (sliding.current === null) return apply(next);
+          sliding.current = next;
+          setPreview(next);
+          setDraft(String(next));
+          window.embodied.previewScale(next / 100);
+        }}
+        onPointerUp={() => {
+          cancelledDrag.current = false;
+          finish();
+        }}
+        onLostPointerCapture={() => {
+          cancelledDrag.current = false;
+          finish();
+        }}
+        onPointerCancel={() => finish(true)}
+        onBlur={() => finish()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && sliding.current !== null) {
+            event.preventDefault();
+            cancelledDrag.current = true;
+            finish(true);
+          }
+        }}
       />
       <div className="size-presets">
         {[100, 200, 300, 500].map((value) => (
@@ -84,7 +135,7 @@ export function AppearanceSizeControl({
           ? `请输入 ${min}–${max} 之间的数值，按回车应用。`
           : limited
             ? `当前屏幕适配为 ${Math.round(diameter)} 像素，保留 ${Math.round(requested)} 像素的尺寸设置。`
-            : `桌面显示区域 ${Math.round(diameter)} × ${Math.round(diameter)} 像素；预览图保持固定大小。`}
+            : `桌面显示区域 ${Math.round(diameter)} × ${Math.round(diameter)} 像素，预览图保持固定大小。`}
       </p>
     </div>
   );

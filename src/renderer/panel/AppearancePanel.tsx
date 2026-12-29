@@ -1,6 +1,9 @@
 import type { Appearance } from '../../model/schema';
 import { SkinSprite } from '../components/SkinSprite';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useBehavior } from '../pet/useBehavior';
+import { fullModelBounds } from '../../shared/geometry';
+import { ActionPanel } from './ActionPanel';
 import { ModelView } from '../components/ModelView';
 import type { ModelCapabilities } from '../../protocol/model';
 import { ModelLibraryPanel } from './ModelLibraryPanel';
@@ -15,7 +18,9 @@ export function AppearancePanel({
   model,
   viewport,
   behaviors,
+  busy,
 }: {
+  busy: boolean;
   appearance: Appearance;
   viewport: Size;
   model?: ModelCapabilities;
@@ -24,50 +29,101 @@ export function AppearancePanel({
 }) {
   const selected = appearance.skins.find((skin) => skin.id === appearance.skinId)!;
   const [type, setType] = useState('all');
+  const [confirm, setConfirm] = useState('');
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const sample = useBehavior(selected, [], !visible, () => fullModelBounds, 'preview');
+  useEffect(() => {
+    const change = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, []);
+  useEffect(() => setConfirm(''), [selected.id, visible]);
+  const filtered = appearance.skins.filter((skin) => type === 'all' || skin.type === type);
+  const cancelRemove = () => {
+    setConfirm('');
+    requestAnimationFrame(() => removeButton.current?.focus());
+  };
   return (
     <section className="appearance-view">
-      <div className="appearance-hero">
-        <div className="skin-preview">
-          <ModelView
-            skin={selected}
-            revision={model?.revision ?? selected.id}
-            behavior="idle"
-            muted
-          />
+      <div className="behavior-workspace">
+        <div className="preview-dock">
+          <div className="appearance-hero" data-preview={sample.id}>
+            <div className="skin-preview">
+              <span className="skin-frame" ref={sample.frame}>
+                {visible && (
+                  <ModelView
+                    skin={selected}
+                    revision={model?.revision ?? selected.id}
+                    behavior={sample.id}
+                    sequence={sample.sequence}
+                    muted
+                  />
+                )}
+              </span>
+              {sample.mark && (
+                <span
+                  className="behavior-mark"
+                  key={sample.sequence + sample.id}
+                  aria-hidden="true"
+                >
+                  {sample.mark}
+                </span>
+              )}
+            </div>
+            <div>
+              <h2>{selected.name}</h2>
+              <p className="hint">
+                {appearance.types.find((type) => type.id === selected.type)?.name ?? selected.type}{' '}
+                · {selected.actions.length} 个动作
+              </p>
+              <span className={'model-status ' + (model?.status ?? 'loading')} role="status">
+                {model?.status === 'error'
+                  ? '加载失败'
+                  : model?.status !== 'ready'
+                    ? '正在加载…'
+                    : sample.sequence
+                      ? '试播 · ' +
+                        (behaviors.presets.find((preset) => preset.id === sample.id)?.name ??
+                          sample.id)
+                      : '已就绪'}
+              </span>
+            </div>
+          </div>
         </div>
-        <div>
-          <h2>{selected.name}</h2>
-          <p className="hint">
-            {appearance.types.find((type) => type.id === selected.type)?.name ?? selected.type} ·{' '}
-            {selected.actions.length} 个动作
-          </p>
-          <span className={`model-status ${model?.status ?? 'loading'}`} role="status">
-            {model?.status === 'ready'
-              ? '已就绪'
-              : model?.status === 'error'
-                ? '加载失败'
-                : '正在加载…'}
-          </span>
-        </div>
+        {model?.status === 'error' && (
+          <div className="model-status error">
+            <button onClick={() => run(() => window.embodied.reloadModel())}>重新加载</button>
+            <details>
+              <summary>查看原因</summary>
+              <p>{model.detail}</p>
+            </details>
+          </div>
+        )}
+        <AppearanceSizeControl
+          key={selected.id}
+          scale={appearance.scale}
+          viewport={viewport}
+          change={(scale) =>
+            run(() => window.embodied.setAppearance({ skinId: appearance.skinId, scale }))
+          }
+        />
+        <BehaviorPanel
+          skin={selected}
+          settings={behaviors}
+          run={run}
+          preview={sample.trigger}
+          clear={sample.clear}
+          playing={sample.sequence ? sample.id : ''}
+          ready={model?.status === 'ready'}
+        />
       </div>
-      {model?.status === 'error' && (
-        <div className="model-status error">
-          <button onClick={() => run(() => window.embodied.reloadModel())}>重新加载</button>
-          <details>
-            <summary>查看原因</summary>
-            <p>{model.detail}</p>
-          </details>
-        </div>
-      )}
-      <AppearanceSizeControl
-        scale={appearance.scale}
-        viewport={viewport}
-        change={(scale) =>
-          run(() => window.embodied.setAppearance({ skinId: appearance.skinId, scale }))
-        }
-      />
-      <BehaviorPanel skin={selected} settings={behaviors} run={run} />
-      <details className="disclosure skin-chooser">
+      <details
+        className="disclosure skin-chooser"
+        onToggle={(event) => {
+          if (!event.currentTarget.open) setConfirm('');
+        }}
+      >
         <summary>
           更换形象 <small>{appearance.skins.length} 个</small>
         </summary>
@@ -87,59 +143,72 @@ export function AppearancePanel({
           </select>
         </label>
         <div className="skin-list">
-          {appearance.skins
-            .filter((skin) => type === 'all' || skin.type === type)
-            .map((skin) => (
-              <button
-                className={skin.id === appearance.skinId ? 'selected' : ''}
-                key={skin.id}
-                aria-pressed={skin.id === appearance.skinId}
-                onClick={() =>
-                  run(() =>
-                    window.embodied.setAppearance({ skinId: skin.id, scale: appearance.scale }),
-                  )
-                }
-              >
-                <span className="skin-thumbnail">
-                  <SkinSprite skin={skin} />
-                </span>
-                <span>{skin.name}</span>
-                <small>{skin.builtin ? '内置' : skin.linked ? '引用' : '已导入'}</small>
-              </button>
-            ))}
-        </div>
-        <div className="button-row">
-          <button className="primary" onClick={() => run(() => window.embodied.importSkin())}>
-            导入皮肤文件夹
-          </button>
-          {!selected.builtin && (
-            <button onClick={() => run(() => window.embodied.removeSkin(selected.id))}>
-              移除皮肤
-            </button>
+          {!filtered.length && (
+            <p className="hint">还没有这个类型的形象。可以导入文件夹或从模型库添加。</p>
           )}
-        </div>
-      </details>
-      <details className="disclosure model-actions">
-        <summary>
-          预览动作 <small>{selected.actions.length} 个</small>
-        </summary>
-        <div className="model-action-list">
-          {selected.actions.map((action) => (
+          {filtered.map((skin) => (
             <button
-              key={action.name}
-              disabled={model?.status !== 'ready'}
-              title={action.description}
-              onClick={() => run(() => window.embodied.previewAction(action.name))}
+              className={skin.id === appearance.skinId ? 'selected' : ''}
+              key={skin.id}
+              aria-pressed={skin.id === appearance.skinId}
+              onClick={() =>
+                run(() =>
+                  window.embodied.setAppearance({ skinId: skin.id, scale: appearance.scale }),
+                )
+              }
             >
-              <span>
-                {action.description || action.name}
-                <small className="action-name">{action.name}</small>
+              <span className="skin-thumbnail">
+                <SkinSprite skin={skin} />
               </span>
-              <small>{(action.durationMs / 1000).toFixed(1)} 秒</small>
+              <span>{skin.name}</span>
+              <small>{skin.builtin ? '内置' : skin.linked ? '引用' : '已导入'}</small>
             </button>
           ))}
         </div>
+        {confirm === selected.id && !selected.builtin ? (
+          <div
+            className="remove-confirm"
+            role="group"
+            aria-label="确认移除皮肤"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                cancelRemove();
+              }
+            }}
+          >
+            <strong>移除「{selected.name}」？</strong>
+            <p>
+              {selected.linked
+                ? '将移除本地引用和行为设置，保留源文件。'
+                : '将删除应用内的皮肤副本和行为设置，保留导入前的原文件。'}
+            </p>
+            <div className="button-row">
+              <button autoFocus onClick={cancelRemove}>
+                取消
+              </button>
+              <button
+                className="danger"
+                onClick={() => run(() => window.embodied.removeSkin(selected.id))}
+              >
+                确认移除
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="button-row">
+            <button className="primary" onClick={() => run(() => window.embodied.importSkin())}>
+              导入皮肤文件夹
+            </button>
+            {!selected.builtin && (
+              <button ref={removeButton} onClick={() => setConfirm(selected.id)}>
+                移除皮肤
+              </button>
+            )}
+          </div>
+        )}
       </details>
+      {model && <ActionPanel model={model} busy={busy} run={run} />}
       <ModelLibraryPanel />
       <details className="disclosure">
         <summary>资源与开发</summary>

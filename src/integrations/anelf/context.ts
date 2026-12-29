@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ContextStatus } from '../../contracts/channel';
-import { modelActionCounts, type ModelCapabilities } from '../../protocol/model';
+import type { ModelCapabilities } from '../../protocol/model';
+import { modelActionCounts } from '../../model/action-search';
 import type { Action } from '../../protocol/schema';
 import type { ConnectionConfig } from './schema';
 

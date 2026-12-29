@@ -2,12 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { PROTOCOL, cancelSchema, commandSchema } from '../protocol/schema';
-import {
-  actionKinds,
-  hasAudio,
-  modelActionCounts,
-  type ModelCapabilities,
-} from '../protocol/model';
+import { actionKinds, matchingActions, modelActionCounts } from '../model/action-search';
+import type { ModelCapabilities } from '../protocol/model';
 import type { ControlService } from '../runtime/ports';
 import { productName, version } from '../shared/product';
 import { mcpResult as result, type McpExtension } from './mcp-extension';
@@ -26,17 +22,10 @@ function modelPage(
   model: ModelCapabilities,
   { kind, query, offset = 0, limit = 12 }: z.infer<typeof discovery>,
 ) {
-  const needle = query?.toLowerCase();
-  const matches = model.actions
-    .map((action, index) => ({ ...action, index }))
-    .filter((action) => !kind || (kind === 'audio' ? hasAudio(action) : action.kind === kind))
-    .filter(
-      (action) =>
-        !needle ||
-        action.name.toLowerCase().includes(needle) ||
-        action.description.toLowerCase().includes(needle),
-    );
-  const actions = matches.slice(offset, offset + limit);
+  const matches = matchingActions(model.actions, query, kind);
+  const actions = matches
+    .slice(offset, offset + limit)
+    .map((index) => ({ ...model.actions[index]!, index }));
   const behaviors = new Set(model.behaviors?.map(({ id }) => id));
   return {
     name: model.name,
