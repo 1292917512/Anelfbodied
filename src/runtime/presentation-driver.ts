@@ -45,6 +45,7 @@ export class PresentationDriver implements ActionDriver {
         clearTimeout(cancelTimer);
         signal.removeEventListener('abort', cancel);
         resolve(result);
+        this.channel.settled?.(id);
       };
       const cancel = () => {
         if (this.pending?.id !== id || cancelTimer) return;

@@ -24,7 +24,7 @@ import { Journal } from '../runtime/journal';
 import { startServer } from '../transports/http';
 import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
-import { createRendererDriver } from './renderer-driver';
+import { createRendererDriver, PanelQuestions } from './renderer-driver';
 import { connectViews } from './view-state';
 import { SoundPreferences, volumeSchema } from './sound';
 import { messageComposer } from './message-composer';
@@ -174,7 +174,8 @@ async function start(): Promise<void> {
     },
     (enabled) => pointer.capture(enabled),
   );
-  const driver = createRendererDriver(petContents);
+  const questions = new PanelQuestions();
+  const driver = createRendererDriver(petContents, questions);
   const journal = new Journal(join(data, 'receipts.json'));
   const controller = new Controller(driver, journal);
   const activateModel = () => {
@@ -239,6 +240,7 @@ async function start(): Promise<void> {
     skins,
     behaviors,
     sound,
+    questions,
     apiUrl: local.url,
     dataDirectory: storage.data,
     secureStorage:
@@ -330,6 +332,32 @@ async function start(): Promise<void> {
   });
   const composer = messageComposer([panelContents, petContents], () => connection.conversationKey);
   connection.on('state', composer.resetTarget);
+  const answers = messageComposer(
+    [panelContents, petContents],
+    () => questions.current?.id,
+    'answer',
+  );
+  questions.on('change', answers.resetTarget);
+  handle('app:respond', (input) => {
+    const response = z
+      .object({
+        id: z.uuid(),
+        answer: z
+          .string()
+          .max(4000)
+          .refine((text) => !!text.trim())
+          .nullable(),
+      })
+      .strict()
+      .parse(input);
+    if (
+      !panel.isVisible() ||
+      response.id !== questions.current?.id ||
+      Date.now() >= questions.current.expiresAt
+    )
+      throw new Error('这次提问已结束');
+    petContents.send('pet:response', response);
+  });
   handle(
     'app:send',
     (input) => {
@@ -397,6 +425,8 @@ async function start(): Promise<void> {
     });
   listen('app:composer-edit', composer.edit);
   listen('app:composer-watch', composer.watch);
+  listen('app:answer-composer-edit', answers.edit);
+  listen('app:answer-composer-watch', answers.watch);
   listen('app:watch-draft', (event, enabled) => {
     if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
     views.watchDraft(enabled === true);
@@ -503,7 +533,14 @@ async function start(): Promise<void> {
       .createFromPath(join(directory, '../renderer', applicationIcon))
       .resize({ width: 24, height: 24 }),
   );
-  tray.setToolTip(`${productName} · 桌面伙伴`);
+  const updateTip = () => {
+    if (!quitting)
+      tray.setToolTip(
+        `${productName} · ${questions.current ? '有提问待回答，双击打开' : '桌面伙伴'}`,
+      );
+  };
+  updateTip();
+  questions.on('change', updateTip);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开控制浮层', click: () => desktop.showPanel() },

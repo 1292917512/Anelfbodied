@@ -26,6 +26,28 @@ function setup() {
   return { draft, pet, panel, edit, change };
 }
 
+it('keeps question text private to its live question and rejects stale or oversized drafts', () => {
+  const panel = renderer(),
+    pet = renderer();
+  let scope: string | undefined;
+  const answers = messageComposer([panel.contents, pet.contents], () => scope, 'answer');
+  answers.watch(panel.event, true);
+  expect(panel.sent).not.toHaveBeenCalled();
+  scope = randomUUID();
+  const edit = { conversationKey: scope, editId: randomUUID(), text: '本次的回答' };
+  answers.edit(pet.event, { ...edit, text: 'x'.repeat(4001) });
+  expect(panel.sent).not.toHaveBeenCalled();
+  answers.edit(pet.event, edit);
+  expect(panel.sent).toHaveBeenLastCalledWith('app:answer-composer', edit);
+  scope = undefined;
+  answers.resetTarget();
+  answers.watch(pet.event, true);
+  expect(pet.sent).not.toHaveBeenCalled();
+  scope = randomUUID();
+  answers.edit(panel.event, edit);
+  expect(panel.sent).toHaveBeenCalledTimes(1);
+});
+
 describe('local conversation draft', () => {
   it('only shares with active editors and restores their state after a reload', () => {
     const { draft, pet, panel, edit } = setup();

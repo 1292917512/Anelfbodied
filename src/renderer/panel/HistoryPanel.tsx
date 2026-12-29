@@ -159,6 +159,7 @@ export function HistoryPanel({
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setSearching(true);

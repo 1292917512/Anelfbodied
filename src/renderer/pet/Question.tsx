@@ -2,8 +2,9 @@ import { useEffect, useState, useRef } from 'react';
 import { Icon } from '../components/Icon';
 import { submitOnEnter } from '../composer';
 import type { PetState } from './engine';
+import { useAnswerComposer } from '../useMessageComposer';
 
-function Countdown({ deadline }: { deadline: number }) {
+export function Countdown({ deadline }: { deadline: number }) {
   const [remaining, setRemaining] = useState(() =>
     Math.ceil((deadline - performance.now()) / 1000),
   );
@@ -32,14 +33,16 @@ export function Question({
   options,
   answer,
   decline,
+  back,
 }: {
   prompt: NonNullable<PetState['prompt']>;
   question: string;
   options: string[];
   answer(id: string, text: string): void;
   decline(id: string): void;
+  back?(): void;
 }) {
-  const [response, setResponse] = useState('');
+  const { text: response, change, flush } = useAnswerComposer(prompt.id);
   const [confirming, setConfirming] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const resume = () => {
@@ -73,11 +76,24 @@ export function Question({
           return;
         event.preventDefault();
         if (confirming) resume();
+        else if (back) back();
         else setConfirming(true);
       }}
     >
       <div className="question-header">
-        <Icon name="chat" />
+        {back ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="稍后回答"
+            title="稍后回答 · Esc"
+            onClick={back}
+          >
+            <Icon name="right" style={{ transform: 'rotate(180deg)' }} />
+          </button>
+        ) : (
+          <Icon name="chat" />
+        )}
         <span>{confirming ? '取消这次提问？' : '等你回答'}</span>
         {below && !confirming && (
           <button
@@ -100,7 +116,7 @@ export function Question({
             type="button"
             className="icon-button dismiss-question"
             aria-label="取消提问"
-            title="取消提问 · Esc"
+            title={back ? '取消提问' : '取消提问 · Esc'}
             onClick={() => setConfirming(true)}
           >
             <Icon name="close" />
@@ -155,7 +171,8 @@ export function Question({
           placeholder={options.length ? '也可以自己回答…' : '写下你的回答…'}
           value={response}
           onKeyDown={(event) => submitOnEnter(event, submit)}
-          onChange={(event) => setResponse(event.target.value)}
+          onChange={(event) => change(event.target.value)}
+          onBlur={flush}
           maxLength={4000}
           dir="auto"
           title="Enter 回答 · Shift+Enter 换行"

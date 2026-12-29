@@ -4,6 +4,7 @@ import type {
   PanelUpdate,
   CompanionState,
   ComposerEdit,
+  QuestionResponse,
   PanelView,
 } from '../contracts/client';
 import type { PresentationOrder } from '../protocol/presentation';
@@ -20,15 +21,24 @@ const bridge: DesktopBridge = {
   revealMcpToken: () => ipcRenderer.invoke('app:reveal-mcp-token'),
   send: (text, expectedRevision, editId) =>
     ipcRenderer.invoke('app:send', { text, expectedRevision, editId }),
-  editMessage: (edit) => ipcRenderer.send('app:composer-edit', edit),
-  onComposer: (callback) => {
+  editMessage: (edit, kind) =>
+    ipcRenderer.send(kind === 'answer' ? 'app:answer-composer-edit' : 'app:composer-edit', edit),
+  onComposer: (callback, kind) => {
+    const channel = kind === 'answer' ? 'app:answer-composer' : 'app:composer';
     const handler = (_event: Electron.IpcRendererEvent, edit: ComposerEdit) => callback(edit);
-    ipcRenderer.on('app:composer', handler);
-    ipcRenderer.send('app:composer-watch', true);
+    ipcRenderer.on(channel, handler);
+    ipcRenderer.send(channel + '-watch', true);
     return () => {
-      ipcRenderer.removeListener('app:composer', handler);
-      if (!ipcRenderer.listenerCount('app:composer')) ipcRenderer.send('app:composer-watch', false);
+      ipcRenderer.removeListener(channel, handler);
+      if (!ipcRenderer.listenerCount(channel)) ipcRenderer.send(channel + '-watch', false);
     };
+  },
+  respond: (response) => ipcRenderer.invoke('app:respond', response),
+  onResponse: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, response: QuestionResponse) =>
+      callback(response);
+    ipcRenderer.on('pet:response', handler);
+    return () => ipcRenderer.removeListener('pet:response', handler);
   },
   stopTurn: (session) => ipcRenderer.invoke('app:stop-turn', session),
   cancelBatch: (id, session) => ipcRenderer.invoke('app:cancel-batch', { id, session }),

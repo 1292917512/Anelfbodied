@@ -11,6 +11,7 @@ import { productName } from '../../shared/product';
 import { connectionLabels } from '../connection-state';
 import { ConnectionStatus } from './ConnectionStatus';
 import { observeState } from '../observe-state';
+import { PanelQuestion } from './PanelQuestion';
 
 const pages = [
   { id: 'history', icon: 'chat', short: '对话', label: '对话记录' },
@@ -58,6 +59,7 @@ export function App() {
     document.addEventListener('toggle', reveal, true);
     const keyboard = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
+      if (event.target instanceof Element && event.target.closest('dialog')) return;
       if (event.key === 'Escape') window.embodied.hidePanel();
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -152,6 +154,9 @@ export function App() {
         />
       </nav>
       <h1 className="sr-only">{pages[activePage]!.label}</h1>
+      {snapshot.question && (
+        <PanelQuestion key={snapshot.question.id} question={snapshot.question} run={run} />
+      )}
       {error && (
         <div role="alert" className="alert">
           <span>{error}</span>

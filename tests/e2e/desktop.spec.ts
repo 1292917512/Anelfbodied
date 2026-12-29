@@ -1660,6 +1660,115 @@ test('stdio MCP shares the running desktop instance', async () => {
   }
 });
 
+test('answers consecutive Agent questions in a compact panel while the pet stays hidden', async () => {
+  await openSettings();
+  await panel.keyboard.press('Control+1');
+  const message = panel.getByLabel('输入消息');
+  await message.fill('独立的聊天草稿');
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.webContents.getURL().includes('view=pet')) win.hide();
+      else win.setSize(360, 460);
+    }
+  });
+  const client = await connectMcp();
+  try {
+    const ask = {
+      action: 'ask',
+      question: '要查看哪个部分？',
+      options: ['查看对话', '调整形象', '稍后再说'],
+    };
+    const pending = client.callTool({
+      name: 'pet_execute',
+      arguments: { id: 'in-panel', commands: [ask, ask] },
+    });
+    const show = panel.getByRole('button', { name: '在面板回答提问' });
+    const box = panel.getByRole('dialog', { name: '回答提问' });
+    const entry = box.getByLabel('回答桌宠');
+    await expect(show).toBeInViewport({ ratio: 0.98 });
+    await expect(box).toHaveCount(0);
+    await expect(message).toBeFocused();
+    const first = (await panel.evaluate(() => window.embodied.snapshot())).question!.id;
+    await show.click();
+    await expect(entry).toBeFocused();
+    await expect(entry).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() => box.locator('.pet-bubble').evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    await panel.screenshot({ path: 'test-results/panel-question.png', animations: 'disabled' });
+    await entry.fill('留在本地的内容');
+    await entry.press('Escape');
+    await expect(box).toHaveCount(0);
+    await expect(message).toHaveValue('独立的聊天草稿');
+    await expect(pet.locator('.bubble-answer textarea')).toHaveValue('留在本地的内容');
+    await show.click();
+    await expect(entry).toHaveValue('留在本地的内容');
+    await box.getByRole('button', { name: '调整形象' }).click();
+    await expect
+      .poll(async () => {
+        const { question } = await panel.evaluate(() => window.embodied.snapshot());
+        return !!question && question.id !== first;
+      })
+      .toBe(true);
+    await show.click();
+    await expect(entry).toHaveValue('');
+    await expect(
+      panel.evaluate((id) => window.embodied.respond({ id, answer: '过期' }), first),
+    ).rejects.toThrow('这次提问已结束');
+    await entry.fill('再回答一次');
+    await entry.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(entry).toHaveValue('再回答一次');
+    await entry.press('Enter');
+    expect((await pending).structuredContent).toMatchObject({
+      status: 'completed',
+      results: [{ answer: '调整形象' }, { answer: '再回答一次' }],
+    });
+    await expect(show).toHaveCount(0);
+    await expect(message).toHaveValue('独立的聊天草稿');
+    expect((await pet.evaluate(() => window.embodied.companion())).visible).toBe(false);
+    expect(await readFile(join(data, 'receipts.json'), 'utf8')).not.toContain('留在本地的内容');
+  } finally {
+    await client.close();
+  }
+});
+
+test('shares an answer draft across surfaces, closes a cancelled question and clears on expiry', async () => {
+  await openSettings();
+  await panel.emulateMedia({ colorScheme: 'dark' });
+  const ask = {
+    action: 'ask',
+    question: '我整理了一份清单，请看完再选择。\n'.repeat(38),
+    options: ['可以', '稍后'],
+  };
+  await request('/v1/commands', command('cross-question', [ask]));
+  const field = pet.getByLabel('回答桌宠');
+  await field.fill('第一版');
+  const show = panel.getByRole('button', { name: '在面板回答提问' });
+  await show.click();
+  const box = panel.getByRole('dialog', { name: '回答提问' });
+  const entry = box.getByLabel('回答桌宠');
+  await expect(entry).toHaveValue('第一版');
+  await expect(box.getByRole('button', { name: '2 个选项' })).toBeVisible();
+  await panel.screenshot({ path: 'test-results/panel-question-dark.png', animations: 'disabled' });
+  await entry.fill('未提交的第二版');
+  await expect(field).toHaveValue('未提交的第二版');
+  await box.getByRole('button', { name: '取消提问', exact: true }).click();
+  await box.getByRole('button', { name: '确认取消', exact: true }).click();
+  await expect(field).toHaveCount(0);
+  await expect(show).toHaveCount(0);
+  await expect
+    .poll(async () => (await (await request('/v1/receipts/cross-question')).json()).status)
+    .toBe('cancelled');
+  await request('/v1/commands', command('expires-question', [{ ...ask, durationMs: 3000 }]));
+  await show.click();
+  await expect(entry).toHaveValue('');
+  await expect(box).toHaveCount(0);
+  await expect(show).toHaveCount(0);
+  await expect
+    .poll(async () => (await (await request('/v1/receipts/expires-question')).json()).status)
+    .toBe('failed');
+});
+
 test('declining a question never sends a draft or cancels independent queued work', async () => {
   const client = await connectMcp();
   try {

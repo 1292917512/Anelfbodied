@@ -27,5 +27,6 @@ export interface ActionDriver {
 /** A platform adapter delivers orders and can reset an unresponsive frontend. */
 export interface PresentationChannel {
   send(order: PresentationOrder): void;
+  settled?(id: string): void;
   reset(): void;
 }

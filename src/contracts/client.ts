@@ -31,8 +31,19 @@ export interface SoundSettings {
   muted: boolean;
   volume: number;
 }
+export interface PendingQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  expiresAt: number;
+}
+export interface QuestionResponse {
+  id: string;
+  answer: string | null;
+}
 export interface Snapshot {
   visible: boolean;
+  question: PendingQuestion | null;
   sound: SoundSettings;
   connection: ConnectionState;
   receipts: PanelReceipt[];
@@ -87,8 +98,10 @@ export interface DesktopBridge {
   copyMcpConfiguration(): Promise<void>;
   revealMcpToken(): Promise<string>;
   send(text: string, expectedRevision?: string, editId?: string): Promise<boolean>;
-  editMessage(edit: ComposerEdit): void;
-  onComposer(callback: (edit: ComposerEdit) => void): () => void;
+  editMessage(edit: ComposerEdit, kind?: 'message' | 'answer'): void;
+  onComposer(callback: (edit: ComposerEdit) => void, kind?: 'message' | 'answer'): () => void;
+  respond(response: QuestionResponse): Promise<void>;
+  onResponse(callback: (response: QuestionResponse) => void): () => void;
   stopTurn(session: string): Promise<void>;
   cancelBatch(id: string, session: string): Promise<void>;
   copyMessage(id: string, expectedRevision: string): Promise<void>;

@@ -52,6 +52,55 @@
 .close-panel {
   -webkit-app-region: no-drag;
 }
+.pending-question {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  padding: 6px 10px;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 6px 12px 0;
+  background: var(--soft);
+  border-color: var(--control-edge);
+  animation: hint-in 180ms var(--ease);
+}
+.pending-question .answer-time {
+  margin-right: 4px;
+}
+.question-dialog {
+  width: min(410px, calc(100% - 44px));
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  overflow: visible;
+}
+.question-dialog::backdrop {
+  background: #0e201e65;
+  border-radius: 22px;
+  margin: 8px;
+  backdrop-filter: blur(2px);
+}
+.floating-shell:has(.question-dialog[open]) .float-header {
+  -webkit-app-region: no-drag;
+}
+.question-dialog .pet-bubble {
+  position: relative;
+  max-height: calc(100vh - 60px);
+  box-shadow: 0 12px 24px #112a2924;
+  animation: question-enter 160ms var(--ease);
+}
+.question-dialog .question-body {
+  max-height: min(360px, 48vh);
+}
+@keyframes question-enter {
+  from {
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
 .close-panel:enabled:hover {
   color: var(--red);
   background: var(--danger-soft);

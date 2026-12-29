@@ -11,7 +11,12 @@ const editSchema = z
   .strict();
 
 /** In-memory only. Never include unsent text in snapshots, history, context or MCP. */
-export function messageComposer(windows: WebContents[], key: () => string) {
+export function messageComposer(
+  windows: WebContents[],
+  key: () => string | undefined,
+  kind: 'message' | 'answer' = 'message',
+) {
+  const channel = kind === 'answer' ? 'app:answer-composer' : 'app:composer';
   let draft: ComposerEdit | undefined;
   const watching = new Set<WebContents>();
   for (const contents of windows) {
@@ -23,7 +28,7 @@ export function messageComposer(windows: WebContents[], key: () => string) {
     windows.includes(sender) && senderFrame === sender.mainFrame;
   const publish = (next: ComposerEdit) => {
     draft = next;
-    for (const contents of watching) contents.send('app:composer', next);
+    for (const contents of watching) contents.send(channel, next);
   };
   return {
     resetTarget() {
@@ -36,12 +41,17 @@ export function messageComposer(windows: WebContents[], key: () => string) {
         return;
       }
       watching.add(event.sender);
-      if (draft?.conversationKey === key()) event.sender.send('app:composer', draft);
+      if (draft && draft.conversationKey === key()) event.sender.send(channel, draft);
     },
     edit(event: IpcMainEvent, input: unknown) {
       if (!allowed(event)) return;
       const parsed = editSchema.safeParse(input);
-      if (parsed.success && parsed.data.conversationKey === key()) publish(parsed.data);
+      if (
+        parsed.success &&
+        parsed.data.conversationKey === key() &&
+        (kind !== 'answer' || parsed.data.text.length <= 4000)
+      )
+        publish(parsed.data);
     },
     async submit(id: string, text: string, send: () => Promise<boolean>) {
       const submitted = draft;

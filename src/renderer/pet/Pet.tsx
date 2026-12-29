@@ -181,6 +181,10 @@ export function Pet() {
       }
       runtime.dispatch(order);
     });
+    const offResponse = window.embodied.onResponse(({ id, answer }) => {
+      if (answer === null) runtime.decline(id);
+      else runtime.answer(id, answer);
+    });
     const offState = observeState<CompanionState>(
       window.embodied.companion,
       (change) => {
@@ -203,6 +207,7 @@ export function Pet() {
       clearTimeout(noticeTimer.current);
       off();
       offState();
+      offResponse();
       offPreview();
       runtime.dispose();
     };

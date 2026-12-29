@@ -11,6 +11,7 @@ import type { BehaviorPreferences } from '../skins/behavior-settings';
 import type { SkinCatalog } from '../skins/catalog';
 import type { Updater } from '../updates/updater';
 import type { SoundPreferences } from './sound';
+import type { PanelQuestions } from './renderer-driver';
 
 interface Context {
   panel: BrowserWindow;
@@ -24,6 +25,7 @@ interface Context {
   skins: SkinCatalog;
   behaviors: BehaviorPreferences;
   sound: SoundPreferences;
+  questions: PanelQuestions;
   apiUrl: string;
   dataDirectory: string;
   secureStorage: boolean;
@@ -44,6 +46,7 @@ export function connectViews(context: Context) {
     skins,
     behaviors,
     sound,
+    questions,
     quitting,
   } = context;
   const available = () => !quitting() && !panel.isDestroyed() && panel.isVisible();
@@ -78,6 +81,7 @@ export function connectViews(context: Context) {
   let sent: Pick<Snapshot, 'conversationKey' | 'connection'> | undefined;
   const snapshot = (): Snapshot => ({
     visible: panel.isVisible(),
+    question: panel.isVisible() ? questions.current : null,
     sound: sound.snapshot(),
     ...target(),
     ...appearance(),
@@ -133,7 +137,7 @@ export function connectViews(context: Context) {
   panel.on('hide', () => {
     sent = undefined;
     if (!quitting() && !panel.isDestroyed())
-      panel.webContents.send('app:state', { visible: false });
+      panel.webContents.send('app:state', { visible: false, question: null });
   });
   panel.webContents.on('did-start-loading', () => {
     sent = undefined;
@@ -143,6 +147,7 @@ export function connectViews(context: Context) {
   pet.on('show', () => updatePet(companion()));
   pet.on('hide', () => updatePet({ visible: false }));
   pet.on('resize', () => updatePanel(() => ({ petViewport: viewport() })));
+  questions.on('change', () => updatePanel(() => ({ question: questions.current })));
   controller.on('receipt', () => {
     const active = controller.active,
       busy = controller.hasWork('external');
