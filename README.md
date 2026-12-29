@@ -24,9 +24,9 @@
 
 普通消息传递话语，动作通过关联的 MCP 工具执行。连接后点击“检查接入”，可核对技能、MCP 绑定、本机模型和当前会话的工具状态。默认技能为 `anelfbodied-control`。如需安装，点“让 AI 安装技能”。请求默认不含控制 Token，启动和重连均不会自动发送。
 
-Agent 调用 `pet_capabilities` 后，复制返回的 `batchTemplate` 四个字段并加入 `commands`，即可通过 `pet_execute` 执行一批动作。用原始批次编号查询回执，可避免结果未确认时重复执行。
+Agent 用 `pet_execute` 传入唯一 `id` 和 `commands` 即可一次完成反馈。`say`、`ask` 可以同时带表情，`perform` 可以带同步字幕。需要固定截止时间时可使用 `pet_capabilities` 的 `batchTemplate`。发生断线时先用原始编号查询回执。
 
-MCP 地址默认 `http://127.0.0.1:46187/mcp`。在“MCP / 消息协议”中复制配置；连接详情包含本机控制 Token。Agent 先调用 `pet_capabilities` 发现当前模型动作与行为映射，再通过 `pet_execute` 执行；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
+MCP 地址默认 `http://127.0.0.1:46187/mcp`。在“MCP / 消息协议”中复制配置；连接详情包含本机控制 Token。指定模型动作前，用 `pet_capabilities` 查询名称和版本。支持按名称、类别和声音筛选及分页；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
 
 想让 Agent 在处理消息时了解当前桌宠，可在“连接设置 → Anelf 频道”勾选“向 Agent 同步桌宠状态”并保存。该功能默认关闭，建议使用独立会话。同步不会额外发送聊天或触发模型回复。
 

@@ -59,7 +59,7 @@ export function Pet() {
     [
       ...(dragging ? ['drag'] : []),
       ...(state.moving ? ['move'] : []),
-      ...(state.text || state.question || companion.draft ? ['talk'] : []),
+      ...(!state.performing && (state.text || state.question || companion.draft) ? ['talk'] : []),
       state.face,
     ],
     state.performing,

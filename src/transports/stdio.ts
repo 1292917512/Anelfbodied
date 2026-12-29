@@ -25,7 +25,7 @@ const server = new Server(
 );
 server.setRequestHandler(ListToolsRequestSchema, () => client.listTools());
 server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
-  client.callTool(request.params, undefined, { signal: extra.signal, timeout: 300000 }),
+  client.callTool(request.params, undefined, { signal: extra.signal, timeout: 330000 }),
 );
 server.onclose = () => {
   void client.close();

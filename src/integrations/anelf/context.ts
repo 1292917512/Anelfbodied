@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ContextStatus } from '../../contracts/channel';
-import type { ModelCapabilities } from '../../protocol/model';
+import { modelActionCounts, type ModelCapabilities } from '../../protocol/model';
 import type { Action } from '../../protocol/schema';
 import type { ConnectionConfig } from './schema';
 
@@ -27,7 +27,6 @@ const behaviorIds = [
   'sleepy',
   'surprised',
 ];
-const kinds = ['pose', 'animation', 'motion', 'expression', 'sound'];
 
 /** No user text, model-authored strings, paths, coordinates, answers or tool arguments. */
 export function contextSummary(
@@ -35,14 +34,9 @@ export function contextSummary(
   recent?: Interaction,
 ): string {
   const ready = model?.status === 'ready';
-  const counts: Record<string, number> = {};
+  const counts = ready ? modelActionCounts(model.actions) : undefined;
   const mapped: Record<string, number | null> = {};
   if (ready) {
-    for (const action of model.actions) {
-      const kind = kinds.includes(action.kind) ? action.kind : 'other';
-      counts[kind] = (counts[kind] ?? 0) + 1;
-      if (action.hasAudio || kind === 'sound') counts.audio = (counts.audio ?? 0) + 1;
-    }
     // Only trusted behavior keys and numeric offsets into model.actions cross this boundary.
     for (const key of behaviorIds) {
       const binding = model.bindings[key];

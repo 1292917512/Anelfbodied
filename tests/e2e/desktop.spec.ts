@@ -1013,6 +1013,61 @@ test('HTTP drives real bubbles and returns partial cancellation receipts', async
   await expect(pet.locator('.pet-bubble')).toHaveCount(0);
 });
 
+test('one MCP call pairs mood with speech and an answer, and captions follow model playback', async () => {
+  const client = await connectMcp();
+  try {
+    const pending = client.callTool({
+      name: 'pet_execute',
+      arguments: {
+        id: 'paired',
+        commands: [
+          { action: 'say', text: '整理好啦', emotion: 'happy', durationMs: 1600 },
+          {
+            action: 'ask',
+            question: '需要看细节吗？',
+            emotion: 'thinking',
+            options: ['展开', '不用'],
+          },
+        ],
+      },
+    });
+    await expect(pet.getByText('整理好啦')).toBeVisible();
+    await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'happy');
+    await expect(pet.getByText('需要看细节吗？')).toBeVisible();
+    await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'thinking');
+    await pet.getByRole('button', { name: '展开', exact: true }).click();
+    expect((await pending).structuredContent).toMatchObject({
+      session: 'paired',
+      completed: 2,
+      results: [{ outcome: 'completed' }, { answer: '展开' }],
+    });
+    const { model } = (await client.callTool({ name: 'pet_capabilities', arguments: { limit: 1 } }))
+      .structuredContent as { model: ModelCapabilities };
+    const playback = client.callTool({
+      name: 'pet_execute',
+      arguments: {
+        id: 'caption',
+        commands: [
+          {
+            action: 'perform',
+            name: model.actions[0]!.name,
+            revision: model.revision,
+            caption: '这边看',
+            durationMs: 30000,
+          },
+        ],
+      },
+    });
+    await expect(pet.getByText('这边看')).toBeVisible();
+    await client.callTool({ name: 'pet_cancel', arguments: { id: 'caption' } });
+    expect((await playback).structuredContent).toMatchObject({ status: 'cancelled' });
+    await expect(pet.locator('.pet-bubble')).toHaveCount(0);
+    await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
+  } finally {
+    await client.close();
+  }
+});
+
 test('MCP question resolves from the real pet interface', async () => {
   const client = new Client({ name: 'desktop-e2e', version: '1' });
   await client.connect(

@@ -35,6 +35,17 @@ SSE 中断后会话流退避重连，认证失败、接口错误或证书无效�
 
 Streamable HTTP MCP 地址为 `/mcp`。动作工具为 `pet_capabilities`、`pet_execute`、`pet_cancel`、`pet_state`。执行最长持续五分钟，建议将工具调用超时设为 330 秒。SDK 的取消信号会传入执行控制器。另提供 `pet_connection_state`、`pet_connection_check`、`pet_configure_connection`、`pet_connection_control`，用于管理频道设置、检查接入和请求停止。详见 [MCP 连接配置](mcp-connection.md)。
 
+MCP 普通反馈可以直接调用 `pet_execute`。每次使用全新唯一编号，示例如下。
+
+```json
+{
+  "id": "review-41d8b26e",
+  "commands": [{ "action": "say", "text": "整理好了", "emotion": "happy" }]
+}
+```
+
+查询模型时，`pet_capabilities` 不带参数返回完整结果。传 `compact:true` 可精简为模型状态、行为绑定、动作统计与前 12 项动作。传 `kind`、`query`、`offset` 或 `limit` 也会启用精简模式。按同一筛选条件用 `model.nextOffset` 翻页。每项的 `index` 对应完整动作表，可与会话状态的 `mapped` 对照。
+
 仅支持 stdio 的 MCP 客户端可连接已运行的桌宠：
 
 ```json

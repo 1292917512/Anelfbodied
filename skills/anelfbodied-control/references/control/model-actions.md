@@ -6,7 +6,9 @@
 
 `model.behaviors` 提供已注册行为的 ID、名称与说明。用户可按皮肤修改映射，因此按行为选择动作前应查询最新 `bindings`；空字符串 `""` 表示关闭该行为的专属反馈，不能传给 `perform`。映射缺失不代表关闭，界面可能使用通用反馈或待机回退。映射修改不改变模型 revision，也不会中断正在执行的动作。
 
-将查询结果中的 `name`、`model.revision` 和合适的 `durationMs` 填入批次的一步：
+MCP 大型动作库可用 `{"compact":true}` 读取前 12 项。使用 `kind` 限制 `pose`、`animation`、`motion`、`expression`、`sound` 中的一种，或用 `audio` 同时找声音和带音频的动作。用 `query` 搜索名称和描述。保持筛选条件及版本不变，将 `model.nextOffset` 传给下一次的 `offset`，每页 `limit` 可选 1–40。返回的 `index` 始终对应完整列表。无参数调用返回全部内容。
+
+将查询结果中的 `name`、`model.revision` 和合适的 `durationMs` 填入同一步。可选 `caption` 在动作期间展示 1–4000 字字幕，取消时一起消失。
 
 ```json
 {

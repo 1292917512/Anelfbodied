@@ -6,6 +6,7 @@ import type { PresentationOrder } from '../protocol/presentation';
 export interface ControlService {
   capabilities(): ReturnType<typeof capabilities> & { model?: ModelCapabilities };
   submit(owner: string, input: unknown): Receipt;
+  commandDeadline(owner: string, id: string): number;
   get(owner: string, id: string): Receipt | undefined;
   list(owner?: string): Receipt[];
   wait(owner: string, id: string): Promise<Receipt>;

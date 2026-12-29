@@ -14,8 +14,8 @@
 
 | 工具                       | 输入                                                     | 结果                                                   |
 | -------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
-| `pet_capabilities`         | 无参数                                                   | 协议、通用动作 Schema、限制及当前模型动作与状态        |
-| `pet_execute`              | 完整 `desktop-pet/1` 批次对象                            | 等待批次结束，返回回执                                 |
+| `pet_capabilities`         | 可选 `compact` 或搜索分页条件                            | 协议、通用动作 Schema、限制及当前模型动作与状态        |
+| `pet_execute`              | `id` 和 `commands` 或完整 `desktop-pet/1` 批次           | 等待批次结束，返回回执                                 |
 | `pet_state`                | `{}` 或 `{"id":"command-id"}`                            | `{receipts:[...]}`，只查询，不执行                     |
 | `pet_cancel`               | `{"id":"command-id"}` 或 `{"session":"task-session-id"}` | 等待本机动作停止，返回 `{receipts:[...]}`              |
 | `pet_connection_state`     | 无参数                                                   | 脱敏频道设置、修订号与连接状态                         |
@@ -23,7 +23,7 @@
 | `pet_configure_connection` | 部分频道配置                                             | 保存并默认连接，返回实际状态                           |
 | `pet_connection_control`   | `{"action":"connect"}`、`disconnect` 或 `stop`           | 连接、断开或请求频道会话停止                           |
 
-`pet_capabilities` 返回桌宠时钟 `serverTimeMs` 和本次可用的 `batchTemplate`。将模板四个字段复制到 `pet_execute` 顶层，补上 `commands` 即可。不要将模板嵌套到同名字段。结果不确定时先用原始编号查 `pet_state`，严禁另取新模板重播同一操作。批次构造见[执行与恢复](../control/execution.md)，频道配置见[频道管理](../control/connection.md)。
+普通动作按工具参数直接提交即可。传 `compact:true` 或任一筛选条件可精简能力响应，见[动作发现](../control/model-actions.md)。需要固定截止时间时，`pet_capabilities` 返回桌宠时钟 `serverTimeMs` 和本次可用的 `batchTemplate`。将模板四个字段复制到 `pet_execute` 顶层，补上 `commands` 即可。不要将模板嵌套到同名字段。结果不确定时先用原始编号查 `pet_state`，严禁另取新模板重播同一操作。批次构造见[执行与恢复](../control/execution.md)，频道配置见[频道管理](../control/connection.md)。
 
 MCP 初始化会返回简短的服务使用说明，stdio 网关透传同一份说明；每个工具也提供独立用途与参数定义。宿主可能不展示初始化说明，因此以实际工具 Schema 和本技能共同判断调用方式。服务说明不携带地址或 Token，不会安装 Skill 或自动建立 Anelf 关联。
 

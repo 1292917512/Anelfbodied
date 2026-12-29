@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { modelActionName } from './model';
 
 export const PROTOCOL = 'desktop-pet/1' as const;
+export const maxLifetimeMs = 300_000;
+const emotion = z.enum(['neutral', 'happy', 'thinking', 'sleepy', 'surprised']);
 const identifier = z.string().regex(/^[a-zA-Z0-9_.:-]{1,100}$/);
 export const actionSchemas = {
   perform: z
@@ -9,6 +11,7 @@ export const actionSchemas = {
       action: z.literal('perform'),
       name: modelActionName,
       revision: identifier,
+      caption: z.string().min(1).max(4000).optional(),
       durationMs: z.number().int().min(100).max(120000).default(2000),
     })
     .strict(),
@@ -16,13 +19,14 @@ export const actionSchemas = {
     .object({
       action: z.literal('say'),
       text: z.string().min(1).max(4000),
+      emotion: emotion.optional(),
       durationMs: z.number().int().min(300).max(60000).default(6000),
     })
     .strict(),
   emote: z
     .object({
       action: z.literal('emote'),
-      name: z.enum(['neutral', 'happy', 'thinking', 'sleepy', 'surprised']),
+      name: emotion,
       durationMs: z.number().int().min(100).max(30000).default(2000),
     })
     .strict(),
@@ -38,6 +42,7 @@ export const actionSchemas = {
     .object({
       action: z.literal('ask'),
       question: z.string().min(1).max(1000),
+      emotion: emotion.optional(),
       options: z.array(z.string().min(1).max(100)).max(5).default([]),
       durationMs: z.number().int().min(1000).max(120000).default(60000),
     })
@@ -101,7 +106,7 @@ export const terminal = (receipt: Receipt): boolean =>
 export const capabilities = () => ({
   protocol: PROTOCOL,
   actions: Object.values(actionSchemas).map((schema) => z.toJSONSchema(schema)),
-  limits: { batch: 16, queue: 32, maxLifetimeMs: 300000 },
+  limits: { batch: 16, queue: 32, maxLifetimeMs },
 });
 
 export class ControlError extends Error {

@@ -62,14 +62,17 @@ export class PetEngine {
   }
   private run(id: string, action: Action): void {
     this.state.performing = action.action === 'perform';
+    this.state.text = '';
+    this.state.face = 'neutral';
     if (action.action === 'perform') {
+      this.state.text = action.caption ?? '';
       this.emit();
       const abort = new AbortController();
       let requested: ActionResult | undefined;
       this.current = {
         id,
         finish: (result) => {
-          requested = result;
+          requested ??= result;
           abort.abort();
         },
       };
@@ -85,6 +88,7 @@ export class PetEngine {
           if (this.current?.id === id) {
             this.current = undefined;
             this.state.performing = false;
+            this.state.text = '';
             this.emit();
           }
           this.reply(id, requested ?? result);
@@ -124,12 +128,14 @@ export class PetEngine {
     this.current = { id, finish };
     switch (action.action) {
       case 'say':
+        this.state.face = action.emotion ?? 'neutral';
         this.state.text = action.text;
         break;
       case 'emote':
         this.state.face = action.name;
         break;
       case 'ask':
+        this.state.face = action.emotion ?? 'neutral';
         this.state.question = action.question;
         this.state.options = action.options;
         break;

@@ -2,7 +2,9 @@
 
 ## 构造批次
 
-以下是生成命令的 JavaScript 示例，运行后再将求值所得对象交给 MCP 或 HTTP；不要把表达式原样写入 JSON：
+MCP 的 `pet_execute` 支持只传唯一 `id` 和 `commands`。客户端补齐 `protocol`、`session`（默认等于 `id`）和截止时间（首次受理后五分钟）。重试时保留原参数，回执仍在时复用首次截止时间。需要跨协议原样重试或固定有效期时，请显式保留完整批次。
+
+下面的 JavaScript 生成适用于 HTTP 和 MCP 的完整批次。提交求值后的对象。
 
 ```js
 const batch = {

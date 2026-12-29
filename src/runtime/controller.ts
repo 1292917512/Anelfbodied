@@ -6,6 +6,7 @@ import {
   PROTOCOL,
   terminal,
   capabilities,
+  maxLifetimeMs,
   type Cancel,
   type Command,
   type Receipt,
@@ -40,6 +41,10 @@ export class Controller extends EventEmitter implements ControlService {
   capabilities() {
     return { ...capabilities(), model: this.models.snapshot() };
   }
+  /** Reuse the journal deadline on retries so a host-timed command has a stable identity. */
+  commandDeadline(owner: string, id: string): number {
+    return this.journal.get(owner, id)?.expiresAt ?? this.now() + maxLifetimeMs;
+  }
   submit(owner: string, input: unknown): Receipt {
     const command = commandSchema.parse(input);
     const hash = createHash('sha256').update(JSON.stringify(command)).digest('hex');
@@ -54,7 +59,7 @@ export class Controller extends EventEmitter implements ControlService {
       return structuredClone(existing.receipt);
     }
     if (this.closed) throw new ControlError('closing', 'Client is shutting down', 503);
-    if (command.expiresAt <= this.now() || command.expiresAt > this.now() + 300_000)
+    if (command.expiresAt <= this.now() || command.expiresAt > this.now() + maxLifetimeMs)
       throw new ControlError('expired', 'Command must expire within the next five minutes', 422);
     if (this.journal.fenced(owner, command.session))
       throw new ControlError(
