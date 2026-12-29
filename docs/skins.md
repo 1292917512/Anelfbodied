@@ -57,7 +57,7 @@ Live2D 画布会按显示尺寸及屏幕像素密度调整分辨率，最高 204
 }
 ```
 
-资源路径相对于所属文件：清单里的 file 相对皮肤目录，model3.json 的 FileReferences 相对该模型文件。支持 Cubism 3+ 的 .moc3、.model3.json、.motion3.json、.exp3.json、物理、姿态与 PNG 纹理；SDK 为官方 Cubism Web 5-r.5。Cubism 2 的 .moc 和编辑工程 .cmo3 不是运行时模型。动作中的 Sound 随动作播放一次，取消、展示时段结束或换肤时停止；支持 Chromium 可解码的 WAV、MP3、OGG，当前不提供语音口型同步。WAV 按真实长度计算建议展示时长，其余格式使用动画时长或默认 8 秒，调用方可覆盖。
+资源路径相对于所属文件：清单里的 file 相对皮肤目录，model3.json 的 FileReferences 相对该模型文件。支持 Cubism 3+ 的 .moc3、.model3.json、.motion3.json、.exp3.json、物理、姿态与 PNG 纹理；SDK 为官方 Cubism Web 5-r.5。Cubism 2 的 .moc 和编辑工程 .cmo3 不是运行时模型。动作中的 Sound 随动作播放一次，取消、展示时段结束或换肤时停止；支持 Chromium 可解码的 WAV、MP3、OGG。模型声明了口型参数时，会依据自身语音振幅带动口型，动作已有的口型曲线优先。面板预览始终静音。WAV 按真实长度计算建议展示时长，其余格式使用动画时长或默认 8 秒，调用方可覆盖。
 
 不填写 actions 时，自动注册全部模型动作和表情，名称为 motion/<分组>/<从零开始的序号>、expression/<名称>。不填写绑定时，名称为 Idle 的分组第一条作为待机。名称区分大小写，请从界面或 MCP 读取实际列表。
 
