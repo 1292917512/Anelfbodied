@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Snapshot, PanelView } from '../../contracts/client';
+import type { Snapshot, PanelUpdate, PanelView } from '../../contracts/client';
+import { mergePanelUpdate } from '../../shared/connection-update';
 import { SettingsPanel } from './SettingsPanel';
 import { Receipts } from './Receipts';
 import { Icon } from '../components/Icon';
@@ -30,11 +31,12 @@ export function App() {
     if (next === 'history' && reveal) setHistoryRequest({ replyId });
   };
   useEffect(() => {
-    const off = observeState<Snapshot>(
+    const off = observeState<Snapshot, PanelUpdate>(
       window.embodied.snapshot,
       window.embodied.onState,
       setSnapshot,
       (error) => setError(String(error)),
+      mergePanelUpdate,
     );
     const offView = window.embodied.onView((next, replyId) => navigate(next, true, replyId));
     const reveal = (event: Event) => {

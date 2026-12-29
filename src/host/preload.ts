@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   DesktopBridge,
-  Snapshot,
+  PanelUpdate,
   CompanionState,
   ComposerEdit,
   PanelView,
@@ -98,8 +98,7 @@ const bridge: DesktopBridge = {
   },
   watchReceipts: (enabled) => ipcRenderer.send('app:watch-receipts', enabled),
   onState: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: Partial<Snapshot>) =>
-      callback(state);
+    const handler = (_event: Electron.IpcRendererEvent, state: PanelUpdate) => callback(state);
     ipcRenderer.on('app:state', handler);
     return () => ipcRenderer.removeListener('app:state', handler);
   },

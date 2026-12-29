@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron';
-import type { CompanionState, Snapshot } from '../contracts/client';
+import type { CompanionState, PanelUpdate, Snapshot } from '../contracts/client';
+import { connectionUpdate } from '../shared/connection-update';
 import type { ConnectionState } from '../contracts/channel';
 import type { AnelfClient } from '../integrations/anelf/client';
 import type { ConnectionService } from '../integrations/anelf/connection';
@@ -43,7 +44,7 @@ export function connectViews(context: Context) {
     quitting,
   } = context;
   const available = () => !quitting() && !panel.isDestroyed() && panel.isVisible();
-  const updatePanel = (read: () => Partial<Snapshot>) => {
+  const updatePanel = (read: () => PanelUpdate) => {
     if (available()) panel.webContents.send('app:state', read());
   };
   const updatePet = (change: Partial<CompanionState>) => {
@@ -71,6 +72,7 @@ export function connectViews(context: Context) {
     const { skin, scale } = skins.current();
     return { skin: behaviors.resolve(skin), scale, revision: controller.models.revision! };
   };
+  let sent: Pick<Snapshot, 'conversationKey' | 'connection'> | undefined;
   const snapshot = (): Snapshot => ({
     visible: panel.isVisible(),
     ...target(),
@@ -107,20 +109,29 @@ export function connectViews(context: Context) {
     clearTimeout(draftTimer);
     draftTimer = undefined;
     const ids = target();
-    updatePanel(() => ({
-      ...ids,
-      settings: settings.view(),
-      connection: state ?? anelf.snapshot(),
-    }));
+    updatePanel(() => {
+      const next = state ?? anelf.snapshot();
+      const previous =
+        sent?.conversationKey === ids.conversationKey ? sent.connection.messages : undefined;
+      sent = { conversationKey: ids.conversationKey, connection: next };
+      return { ...ids, settings: settings.view(), connection: connectionUpdate(previous, next) };
+    });
     updatePet({ ...ids, ...anelf.live() });
   };
-  panel.on('show', () => updatePanel(snapshot));
+  const restorePanel = () => {
+    const next = snapshot();
+    if (next.visible) sent = { conversationKey: next.conversationKey, connection: next.connection };
+    return next;
+  };
+  panel.on('show', () => updatePanel(restorePanel));
   // Chromium can still report 'visible' for a hidden transparent Electron window.
   panel.on('hide', () => {
+    sent = undefined;
     if (!quitting() && !panel.isDestroyed())
       panel.webContents.send('app:state', { visible: false });
   });
   panel.webContents.on('did-start-loading', () => {
+    sent = undefined;
     watchingDraft = false;
     watchingReceipts = false;
   });
@@ -158,7 +169,7 @@ export function connectViews(context: Context) {
     else publishAppearance();
   });
   return {
-    snapshot,
+    snapshot: restorePanel,
     companion,
     publishAppearance,
     watchDraft(enabled: boolean) {

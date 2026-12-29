@@ -65,7 +65,8 @@ export class AnelfClient extends EventEmitter {
     super();
   }
   snapshot(): ConnectionState {
-    return structuredClone(this.state);
+    // Copy the mutable containers without serializing the immutable message strings.
+    return { ...this.state, messages: this.state.messages.map((line) => ({ ...line })) };
   }
   clearConversation(): void {
     this.recentTurns.clear();

@@ -1,7 +1,7 @@
 import type { Action, ActionResult, Receipt } from '../protocol/schema';
 import type { PointerUpdate } from '../shared/hit-region';
 import type { PresentationOrder } from '../protocol/presentation';
-import type { ConnectionState } from './channel';
+import type { ChatLine, ConnectionState } from './channel';
 import type {
   AccessReport,
   SettingsView,
@@ -45,6 +45,11 @@ export interface Snapshot {
   dataDirectory: string;
   update: UpdateState;
 }
+export type ConnectionUpdate = Omit<ConnectionState, 'messages'> & {
+  messages?: ChatLine[];
+  append?: { line: ChatLine; count: number };
+};
+export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & { connection?: ConnectionUpdate };
 export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
 export interface ComposerEdit {
   conversationKey: string;
@@ -112,7 +117,7 @@ export interface DesktopBridge {
   modelStatus(status: Pick<ModelCapabilities, 'revision' | 'status' | 'detail'>): void;
   onOrder(callback: (order: PresentationOrder) => void): () => void;
   watchReceipts(enabled: boolean): void;
-  onState(callback: (state: Partial<Snapshot>) => void): () => void;
+  onState(callback: (state: PanelUpdate) => void): () => void;
 }
 declare global {
   interface Window {

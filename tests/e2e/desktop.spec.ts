@@ -3030,6 +3030,14 @@ test('panel composes, searches, copies and stops only the current channel reply'
     await panel.keyboard.press('Control+1');
     const input = panel.getByLabel('输入消息');
     const history = panel.locator('.history-scroll');
+    await panel.evaluate(() => {
+      const counts = { full: 0, additions: 0 };
+      Reflect.set(window, 'historyChanges', counts);
+      window.embodied.onState(({ connection }) => {
+        if (connection?.messages) counts.full++;
+        if (connection?.append) counts.additions++;
+      });
+    });
     const bottom = () => history.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop < 2);
     await expect.poll(bottom).toBe(true);
     const search = panel.getByLabel('搜索当前对话');
@@ -3154,6 +3162,10 @@ test('panel composes, searches, copies and stops only the current channel reply'
     await expect(pet.getByLabel('回答桌宠')).toBeVisible({ timeout: 2500 });
     await expect(panel.getByText('这一轮已完成')).toBeVisible();
     await request('/v1/cancel', { id: 'urgent' });
+    expect(await panel.evaluate(() => Reflect.get(window, 'historyChanges'))).toEqual({
+      full: 0,
+      additions: 6,
+    });
     await input.fill('旧会话的草稿');
     await panel.evaluate(() => window.embodied.configure({ sessionId: 'other', connect: false }));
     await expect(input).toHaveValue('');
