@@ -12,6 +12,7 @@ const bridge: DesktopBridge = {
   copyMcpConfiguration: () => ipcRenderer.invoke('app:copy-mcp'),
   send: (text, expectedRevision) => ipcRenderer.invoke('app:send', { text, expectedRevision }),
   stopTurn: (session) => ipcRenderer.invoke('app:stop-turn', session),
+  cancelBatch: (id, session) => ipcRenderer.invoke('app:cancel-batch', { id, session }),
   copyMessage: (id, expectedRevision) =>
     ipcRenderer.invoke('app:copy-message', { id, expectedRevision }),
   onDraft: (callback) => {

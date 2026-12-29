@@ -167,7 +167,8 @@ async function start(): Promise<void> {
     (enabled) => pointer.capture(enabled),
   );
   const driver = createRendererDriver(petContents);
-  const controller = new Controller(driver, new Journal(join(data, 'receipts.json')));
+  const journal = new Journal(join(data, 'receipts.json'));
+  const controller = new Controller(driver, journal);
   const activateModel = () => {
     const skin = currentAppearance().skin;
     controller.models.activate({
@@ -212,7 +213,7 @@ async function start(): Promise<void> {
   const local = await startServer(controller, apiToken, port, [anelfMcp(connection)]);
   const snapshot = (): Snapshot => ({
     connection: anelf.snapshot(),
-    receipts: controller.list(),
+    receipts: journal.summaries(),
     settings: settings.view(),
     settingsRevision: connection.revision,
     connectionUpdating: connection.updating,
@@ -331,6 +332,14 @@ async function start(): Promise<void> {
   handle('app:stop-turn', (input) => {
     const current = anelf.snapshot();
     if (current.busy && current.session === input) return anelf.stop();
+  });
+  handle('app:cancel-batch', async (input) => {
+    const { id, session } = z
+      .object({ id: z.string().min(1), session: z.string().min(1) })
+      .strict()
+      .parse(input);
+    const current = controller.get('external', id);
+    if (current?.session === session) await controller.cancel('external', { id });
   });
   handle(
     'app:send',

@@ -1,12 +1,23 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import { receiptSchema, terminal, type Receipt, ControlError } from '../protocol/schema';
+import {
+  actionSchemas,
+  receiptSchema,
+  terminal,
+  type Action,
+  type Receipt,
+  ControlError,
+} from '../protocol/schema';
 
 const recordSchema = z.object({
   owner: z.string(),
   hash: z.string(),
   expiresAt: z.number(),
+  steps: z
+    .array(z.enum(Object.keys(actionSchemas) as Action['action'][]))
+    .max(16)
+    .optional(),
   receipt: receiptSchema,
 });
 const fileSchema = z.object({
@@ -48,12 +59,27 @@ export class Journal {
   get(owner: string, id: string): RecordEntry | undefined {
     return this.records.get(recordKey(owner, id));
   }
-  list(owner?: string): Receipt[] {
+  private latest(owner?: string) {
     return [...this.records.values()]
       .filter((record) => !owner || record.owner === owner)
-      .map((record) => structuredClone(record.receipt))
-      .reverse()
-      .slice(0, 100);
+      .slice(-100)
+      .reverse();
+  }
+  list(owner?: string): Receipt[] {
+    return this.latest(owner).map((record) => structuredClone(record.receipt));
+  }
+  /** Presentation metadata stays local. No action payloads or private owner names leave the journal. */
+  summaries() {
+    return this.latest().map(({ owner, steps, receipt }) => ({
+      ...structuredClone(receipt),
+      steps: steps?.slice(),
+      source:
+        owner === 'external'
+          ? ('agent' as const)
+          : owner === 'preview'
+            ? ('preview' as const)
+            : ('channel' as const),
+    }));
   }
   markUncertain(owner: string, receipt: Receipt): void {
     const record = this.records.get(recordKey(owner, receipt.id));

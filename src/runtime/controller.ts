@@ -92,7 +92,13 @@ export class Controller extends EventEmitter implements ControlService {
       done,
       resolve: finish,
     };
-    this.journal.put({ owner, hash, expiresAt: command.expiresAt, receipt });
+    this.journal.put({
+      owner,
+      hash,
+      expiresAt: command.expiresAt,
+      receipt,
+      steps: command.commands.map((step) => step.action),
+    });
     this.jobs.set(recordKey(owner, command.id), job);
     this.queue.push(job);
     this.emit('receipt', structuredClone(receipt), owner);
@@ -158,6 +164,7 @@ export class Controller extends EventEmitter implements ControlService {
       owner: job.owner,
       hash: job.hash,
       expiresAt: job.command.expiresAt,
+      steps: job.command.commands.map((step) => step.action),
       receipt: job.receipt,
     });
     this.emit('receipt', structuredClone(job.receipt), job.owner);

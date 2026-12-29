@@ -30,6 +30,34 @@ class Driver implements ActionDriver {
     });
   }
 }
+it('keeps action labels in local summaries without persisting command text or changing wire receipts', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'label-journal-')), 'receipts.json');
+  const journal = new Journal(file);
+  const controller = new Controller({ execute: async () => ({ outcome: 'completed' }) }, journal);
+  controller.submit('external', {
+    ...command('labels'),
+    commands: [
+      { action: 'say', text: 'not-for-storage' },
+      { action: 'emote', name: 'happy' },
+    ],
+  });
+  const receipt = await controller.wait('external', 'labels');
+  expect(receipt).not.toHaveProperty('steps');
+  expect(receipt).not.toHaveProperty('source');
+  await controller.close();
+  const raw = readFileSync(file, 'utf8');
+  expect(raw).not.toContain('not-for-storage');
+  const restored = new Journal(file);
+  expect(restored.summaries()).toMatchObject([
+    { id: 'labels', steps: ['say', 'emote'], source: 'agent' },
+  ]);
+  expect(restored.list('external')).toEqual([receipt]);
+  const legacy = JSON.parse(raw);
+  delete legacy.records[0].steps;
+  writeFileSync(file, JSON.stringify(legacy));
+  expect(new Journal(file).summaries()[0]).toMatchObject(receipt);
+});
+
 describe('shared controller', () => {
   it('deduplicates identical commands and rejects changed payloads', async () => {
     const driver = new Driver(),

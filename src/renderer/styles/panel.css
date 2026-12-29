@@ -484,48 +484,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.receipt {
-  padding: 17px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-}
-.receipt-top {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 9px;
-}
-.receipt-top time {
-  margin-left: auto;
-}
-.receipt code {
-  display: block;
-  overflow-wrap: anywhere;
-  color: #a1a394;
-  font-size: 9px;
-}
-.receipt p {
-  margin: 7px 0 0;
-  overflow-wrap: anywhere;
-  line-height: 1.7;
-}
-.status-pill {
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: #e8eedf;
-  color: #71845a;
-}
-.status-pill.failed,
-.status-pill.unknown {
-  color: var(--red);
-  background: #f6e8df;
-}
-.status-pill.running {
-  background: #e4eafa;
-  color: #6b7e9e;
-}
+
 .text-button {
   font-size: 10px;
   background: none;

@@ -152,7 +152,7 @@ export function App() {
       )}
       {view === 'receipts' && (
         <main className="detail-scroll" key="receipts">
-          <Receipts receipts={snapshot.receipts} />
+          <Receipts receipts={snapshot.receipts} run={run} />
         </main>
       )}
       <HistoryPanel

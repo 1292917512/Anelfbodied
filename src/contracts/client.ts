@@ -1,4 +1,4 @@
-import type { ActionResult, Receipt } from '../protocol/schema';
+import type { Action, ActionResult, Receipt } from '../protocol/schema';
 import type { PointerUpdate } from '../shared/hit-region';
 import type { PresentationOrder } from '../protocol/presentation';
 import type { ConnectionState } from './channel';
@@ -23,9 +23,13 @@ export interface ModelLibraryRequest {
   id?: string;
 }
 
+export interface PanelReceipt extends Receipt {
+  steps?: Action['action'][];
+  source: 'agent' | 'channel' | 'preview';
+}
 export interface Snapshot {
   connection: ConnectionState;
-  receipts: Receipt[];
+  receipts: PanelReceipt[];
   settings: SettingsView;
   settingsRevision: string;
   connectionUpdating: boolean;
@@ -59,6 +63,7 @@ export interface DesktopBridge {
   copyMcpConfiguration(): Promise<void>;
   send(text: string, expectedRevision?: string): Promise<void>;
   stopTurn(session: string): Promise<void>;
+  cancelBatch(id: string, session: string): Promise<void>;
   copyMessage(id: string, expectedRevision: string): Promise<void>;
   onDraft(callback: (draft: string) => void): () => void;
   sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;

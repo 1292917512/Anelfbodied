@@ -997,6 +997,47 @@ test('single click opens a wheel and double-click opens only a compact input bub
   await panel.screenshot({ path: 'test-results/compact-panel.png', fullPage: true });
 });
 
+test('receipt filters explain partial progress and stop only the selected batch', async () => {
+  await openSettings();
+  await panel.keyboard.press('Control+2');
+  await expect(panel.getByText('还没有执行记录')).toBeVisible();
+  const first = command('progress', [
+    { action: 'emote', name: 'happy', durationMs: 100 },
+    { action: 'ask', question: '是否继续？', options: ['是'], durationMs: 60000 },
+  ]);
+  await request('/v1/commands', first);
+  await expect(pet.getByText('是否继续？')).toBeVisible();
+  await request(
+    '/v1/commands',
+    command('queued', [{ action: 'say', text: '第二批', durationMs: 30000 }]),
+  );
+  const current = panel.locator('.receipt[data-status=running]');
+  await expect(current).toContainText('表情 → 提问');
+  await expect(current).toContainText('1 / 2 步');
+  await expect(panel.locator('.receipt[data-status=accepted]')).toHaveCount(1);
+  await panel.getByRole('button', { name: /进行中/ }).click();
+  await current.locator('summary').click();
+  await expect(current.getByText('progress')).toBeVisible();
+  await current.getByRole('button', { name: '停止这批动作' }).click();
+  await expect(pet.getByText('第二批')).toBeVisible();
+  await expect(panel.locator('.receipt')).toHaveCount(1);
+  await panel.getByRole('button', { name: /已取消/ }).click();
+  await expect(panel.locator('.receipt')).toContainText('1 / 2 步');
+  expect((await (await request('/v1/receipts/progress')).json()).status).toBe('cancelled');
+  expect((await (await request('/v1/receipts/queued')).json()).status).toBe('running');
+  await request('/v1/cancel', { id: 'queued' });
+  await request(
+    '/v1/commands',
+    command('timeout', [{ action: 'ask', question: '超时检查', durationMs: 1000 }]),
+  );
+  await panel.getByRole('button', { name: /需查看/ }).click();
+  await expect(panel.locator('.receipt')).toContainText('等待回答超时');
+  await panel.getByRole('button', { name: /全部/ }).click();
+  await expect(panel.locator('.receipt')).toHaveCount(3);
+  await panel.locator('.receipt[data-status=failed] summary').click();
+  await panel.screenshot({ path: 'test-results/receipts.png' });
+});
+
 test('HTTP drives real bubbles and returns partial cancellation receipts', async () => {
   const input = command('partial', [
     { action: 'emote', name: 'happy', durationMs: 100 },

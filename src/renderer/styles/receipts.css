@@ -1,0 +1,192 @@
+.receipts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
+.receipt-filter {
+  margin-bottom: 2px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-shadow: 0 -14px 0 #f8fbfa;
+}
+.receipt-filter button {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.receipt-filter small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--paper);
+  font-size: 12px;
+  line-height: 1.6;
+  transition: border-color 0.16s;
+  overflow-wrap: anywhere;
+}
+.receipt:hover {
+  border-color: #afc8be;
+}
+.receipt summary {
+  display: block;
+  border-radius: 8px;
+  list-style: none;
+  user-select: none;
+}
+.receipt summary:focus-visible {
+  outline-offset: 5px;
+}
+.receipt-top,
+.receipt-info,
+.receipt li div,
+.cancel-batch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.receipt-info {
+  gap: 10px;
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.receipt-top strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13px;
+}
+.receipt-info time,
+.receipt-top svg {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.receipt-top svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.22s var(--ease);
+  color: var(--muted);
+}
+.receipt details[open] .receipt-top svg {
+  transform: rotate(90deg);
+}
+.status-pill {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 500;
+}
+.status-pill.failed,
+.status-pill.unknown {
+  color: var(--red);
+  background: #fff0ec;
+}
+.status-pill.cancelled {
+  color: #5e6771;
+  background: #f0f3f6;
+}
+.status-pill.running,
+.status-pill.accepted {
+  background: #eaf1ff;
+  color: #345e89;
+}
+.receipt-progress {
+  margin-top: 10px;
+  display: flex;
+  gap: 4px;
+}
+.receipt-progress i {
+  border-radius: 4px;
+  flex: 1;
+  height: 4px;
+  background: #e2e9e5;
+}
+.receipt-progress i[data-outcome='completed'] {
+  background: #419376;
+}
+.receipt-progress i[data-outcome='running'] {
+  background: #5d88b5;
+  animation: pulse-opacity 1.25s ease-in-out infinite;
+}
+.receipt-progress i:is([data-outcome='failed'], [data-outcome='unknown']) {
+  background: #c3654e;
+}
+.receipt-reason {
+  display: block;
+  color: var(--red);
+  margin-top: 8px;
+}
+.receipt ol {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 5px 0;
+  border-block: 1px solid var(--line);
+}
+.receipt li {
+  padding: 4px 0;
+}
+.receipt li div {
+  justify-content: space-between;
+}
+.receipt li div span:last-child {
+  color: var(--muted);
+}
+.receipt .result {
+  white-space: pre-wrap;
+  margin-top: 5px;
+  background: #f2f6f4;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.receipt dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+.receipt dd {
+  margin: 0;
+}
+.receipt code {
+  font:
+    11.5px Consolas,
+    monospace;
+  user-select: all;
+}
+.cancel-batch {
+  margin-top: 12px;
+  color: var(--red);
+  font-size: 12px;
+  gap: 5px;
+  padding: 6px 10px;
+}
+.cancel-batch svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 370px) {
+  .receipt-filter button {
+    gap: 3px;
+    padding-inline: 2px;
+  }
+  .receipt-info {
+    gap: 5px;
+  }
+}
+@media (max-width: 330px) {
+  .receipt-filter small {
+    display: none;
+  }
+}
