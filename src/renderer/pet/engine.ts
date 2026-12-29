@@ -6,6 +6,7 @@ export interface PetState extends PetPlacement {
   face: Extract<Action, { action: 'emote' }>['name'];
   text: string;
   question: string;
+  prompt?: { id: string; deadline: number };
   options: string[];
   moving: boolean;
   performing: boolean;
@@ -33,6 +34,7 @@ export class PetEngine {
       action: Extract<Action, { action: 'perform' }>,
       signal: AbortSignal,
     ) => Promise<ActionResult>,
+    private readonly reduceMotion: () => boolean = () => false,
   ) {}
   dispatch(order: PresentationOrder): void {
     if (order.type === 'cancel') {
@@ -42,8 +44,8 @@ export class PetEngine {
     this.current?.finish({ outcome: 'unknown', detail: 'Replaced by another renderer command' });
     this.run(order.id, order.action);
   }
-  answer(text: string): void {
-    if (this.state.question && text.trim())
+  answer(id: string, text: string): void {
+    if (this.state.prompt?.id === id && this.current?.id === id && text.trim())
       this.current?.finish({ outcome: 'completed', answer: text.slice(0, 4000) });
   }
   move(placement: PetPlacement): void {
@@ -110,6 +112,7 @@ export class PetEngine {
         face: 'neutral',
         text: '',
         question: '',
+        prompt: undefined,
         options: [],
         moving: false,
       };
@@ -137,14 +140,28 @@ export class PetEngine {
       case 'ask':
         this.state.face = action.emotion ?? 'neutral';
         this.state.question = action.question;
+        this.state.prompt = { id, deadline: performance.now() + action.durationMs };
         this.state.options = action.options;
         break;
       case 'move': {
+        // Keep the command's time slot so the next action still starts on cue.
+        if (this.reduceMotion()) {
+          this.state.x = action.x;
+          this.state.y = action.y;
+          break;
+        }
         this.state.moving = true;
         const start = performance.now(),
           x = this.state.x,
           y = this.state.y;
         const tick = () => {
+          if (this.reduceMotion()) {
+            this.state.x = action.x;
+            this.state.y = action.y;
+            this.state.moving = false;
+            this.emit();
+            return;
+          }
           const progress = Math.min(1, (performance.now() - start) / action.durationMs);
           const eased = progress * progress * (3 - 2 * progress);
           this.state.x = x + (action.x - x) * eased;

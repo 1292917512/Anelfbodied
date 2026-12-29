@@ -48,7 +48,7 @@
   filter: drop-shadow(0 7px 6px #0002);
 }
 .pet-body:focus-visible .skin-frame {
-  filter: drop-shadow(0 0 3px #9aab87) drop-shadow(0 7px 6px #0002);
+  filter: drop-shadow(0 0 3px #4e987e) drop-shadow(0 7px 6px #0002);
 }
 .pet-body img {
   width: 100%;
@@ -61,12 +61,28 @@
 }
 .behavior-mark {
   position: absolute;
-  font-size: 22px;
-  color: #a39a7f;
-  text-shadow: 0 2px 5px #fff;
+  min-width: 24px;
+  text-align: center;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 650;
+  color: #357861;
+  -webkit-text-stroke: 3px #fff;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 5px #13313023;
   pointer-events: none;
   z-index: 2;
-  animation: mark-in 450ms ease-out;
+  animation: mark-in 400ms var(--ease);
+}
+[data-behavior='touch'] .behavior-mark {
+  color: #d55e79;
+}
+[data-behavior='happy'] .behavior-mark {
+  color: #d38a22;
+}
+[data-behavior='sleepy'] .behavior-mark {
+  color: #647bb8;
+  font-size: 15px;
 }
 .pet-touch-note {
   position: absolute;
@@ -74,181 +90,291 @@
   width: max-content;
   max-width: 160px;
   text-align: center;
-  border: 1px solid #e5e7d9;
-  background: #fffdf5f2;
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: 0 2px 8px #1a353023;
   border-radius: 14px;
   padding: 7px 12px;
-  font-size: 11px;
-  color: #879274;
+  font-size: 12px;
+  color: var(--red);
   pointer-events: none;
 }
 .pet-bubble {
   position: absolute;
-  width: 270px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
   overflow: auto;
+  overscroll-behavior: contain;
   pointer-events: auto;
   z-index: 3;
   padding: 12px 14px;
   border-radius: 19px;
-  background: #fffefa;
-  box-shadow: 0 4px 20px #25352112;
-  border: 1px solid #e6e6d9;
-  font-size: 12px;
+  background: linear-gradient(155deg, #fafffd, #fff 75%);
+  box-shadow:
+    0 4px 12px #16332f24,
+    0 1px 2px #1339300f;
+  border: 1px solid #d2e4df;
+  font-size: 13px;
   line-height: 1.65;
-  animation: hint-in 180ms ease-out;
+  animation: hint-in 180ms var(--ease);
+}
+.pet-bubble,
+.pet-bubble :is(.bubble-text, .question-body, textarea, .bubble-note, .bubble-error) {
   scrollbar-width: thin;
+  scrollbar-color: #bccfc6 transparent;
 }
 .pet-bubble p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.pet-bubble .choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0;
-}
 .pet-bubble button {
-  font-size: 11px;
+  font-size: 12px;
   padding: 7px 10px;
 }
-.pet-bubble form {
-  display: flex;
-  gap: 5px;
-}
-.pet-bubble input {
-  padding: 7px;
-  font-size: 12px;
-}
+.question-header,
 .bubble-tools {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 3px;
-  min-height: 19px;
-  margin: -4px -7px 6px 0;
-  color: #606953;
-  font-size: 11px;
+  min-height: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
 }
-.bubble-tools > span {
+.bubble-tools {
+  margin: -4px -6px -3px 0;
+}
+.bubble-tools > :first-child {
   margin-right: auto;
 }
-.pet-bubble .icon-button {
-  width: 23px;
-  height: 23px;
-  padding: 4px;
+.thinking-label,
+.online-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+  font-weight: 550;
 }
-.bubble-tools svg {
-  width: 14px;
-  height: 14px;
+.online-label::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2c9771;
+}
+.bubble-tools .typing-dots {
+  box-shadow: none;
+  background: none;
+  border: 0;
+  gap: 3px;
+  padding: 0;
+}
+.bubble-tools .typing-dots i {
+  width: 4px;
+  height: 4px;
+}
+.pet-bubble .icon-button {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+}
+.pet-bubble .stop-reply:enabled:hover {
+  background: #fbdbd1;
+  color: var(--red);
+}
+.bubble-tools svg,
+.question-header svg {
+  width: 16px;
+  height: 16px;
 }
 .bubble-text {
-  line-height: 1.8;
+  line-height: 1.76;
+  min-height: 1.76em;
   max-height: 180px;
   overflow: auto;
 }
 .bubble-text.draft {
-  color: #59664e;
+  color: #335950;
 }
 .pet-bubble .bubble-history {
-  display: block;
-  margin: 6px 0 0 auto;
+  align-self: end;
+  margin: -4px -4px -4px 0;
   padding: 4px;
   border: 0;
-  color: #426848;
+  color: var(--green);
   font-size: 12px;
 }
-.pet-bubble .bubble-compose {
+.pet-bubble form {
+  display: flex;
   align-items: flex-end;
+  flex-shrink: 0;
   gap: 6px;
+  padding: 5px 5px 5px 11px;
+  margin: 0 -5px -3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
 }
-.bubble-compose textarea {
+.pet-bubble form:focus-within {
+  border-color: #53a58c;
+  box-shadow: 0 0 0 3px #397d6410;
+}
+.pet-bubble textarea {
   border: 0;
+  border-radius: 0;
   background: transparent;
-  padding: 3px 0;
+  padding: 4px 0;
   resize: none;
   field-sizing: content;
-  min-height: 27px;
-  max-height: 100px;
-  font-size: 12px;
-  line-height: 1.65;
+  min-height: 30px;
+  max-height: min(86px, 18vh);
+  line-height: 22px;
+  caret-color: var(--green);
   outline: 0;
 }
-.pet-bubble .bubble-compose button {
-  width: 28px;
-  height: 28px;
+.pet-bubble textarea::placeholder {
+  color: #657970;
+}
+.pet-bubble form button {
+  width: 30px;
+  height: 30px;
   padding: 6px;
   display: grid;
   place-items: center;
-  background: #889a6a;
+  background: var(--green);
   border: 0;
   border-radius: 10px;
   color: white;
   flex-shrink: 0;
 }
-.bubble-compose svg {
-  width: 16px;
-  height: 16px;
+.pet-bubble form button:enabled:hover {
+  background: #185745;
+}
+.pet-bubble form button:disabled {
+  background: #e4ede8;
+  color: #698378;
+  opacity: 1;
 }
 .pet-bubble .bubble-connect {
   border: 0;
-  background: #edf0e3;
-  color: #809263;
+  background: var(--soft);
+  color: var(--green);
   border-radius: 12px;
-  font-size: 11px;
+  font-weight: 550;
   padding: 5px 9px;
-  margin: 0 0 9px;
+  margin-left: -5px;
+}
+.pet-bubble .bubble-connect:enabled:hover {
+  background: #d8eee4;
+}
+.bubble-error,
+.bubble-note {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  min-height: 22px;
+  max-height: 84px;
+  overflow: auto;
 }
 .bubble-error {
   display: flex;
   align-items: flex-start;
-  margin-top: 7px;
+  justify-content: space-between;
   gap: 3px;
-  font-size: 12px;
-  color: #91462e;
-  overflow-wrap: anywhere;
+  color: var(--red);
 }
 .bubble-note {
-  font-size: 9px;
-  color: #9a9d8c;
-  margin-top: 5px !important;
+  color: var(--muted);
 }
-.bubble-answer button {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
+.question-header {
+  min-height: 24px;
+  color: var(--green);
+  font-weight: 550;
+  gap: 6px;
+  margin-bottom: -4px;
+}
+.answer-time {
+  color: var(--muted);
+  font-weight: 400;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.answer-time[data-soon='true'] {
+  color: var(--red);
+}
+.pet-bubble .jump-choices {
+  display: inline-flex;
+  align-items: center;
+  background: var(--soft);
+  border: 0;
+  padding: 2px 6px;
+  min-height: 24px;
+  font-size: 11px;
+}
+.pet-bubble .jump-choices svg {
+  width: 13px;
+  height: 13px;
+}
+.question-body {
+  min-height: 26px;
+  max-height: min(250px, 43vh);
+  overflow: auto;
+  margin: 0 -6px;
+  padding: 4px 6px;
+  scroll-padding: 5px;
+}
+.question-body .bubble-text {
+  max-height: none;
+  overflow: visible;
+}
+.pet-bubble .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 .pet-bubble .choices button {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-size: 11px;
-  background: #f1f4e9;
-  border-color: #e2e8d5;
+  line-height: 1.6;
+  text-align: start;
+  background: #eef7f3;
+  color: #225945;
+  border-color: #d3e8de;
+}
+.pet-bubble .choices button:enabled:hover {
+  background: #ddf0e7;
+  border-color: #90c1ae;
 }
 @keyframes hint-in {
   from {
     opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateY(4px);
   }
 }
 @keyframes mark-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.7);
+    transform: translateY(7px) scale(0.7);
   }
-  to {
-    opacity: 1;
-    transform: none;
+  55% {
+    transform: translateY(-1px) scale(1.1);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .skin-look {
     transition: none;
+  }
+  .pet-body.pressed .skin-look {
+    scale: none;
   }
   .pet-bubble,
   .behavior-mark {

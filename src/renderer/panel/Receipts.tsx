@@ -61,20 +61,22 @@ function ReceiptRow({ receipt, run }: { receipt: PanelReceipt; run: Run }) {
     ? names.slice(0, 3).join(' → ') + (names.length > 3 ? ' …' : '')
     : '动作记录';
   const inProgress = active(receipt);
+  const bubble = source === 'channel' && receipt.steps?.length === 1 && receipt.steps[0] === 'say';
+  const dismissed = bubble && status === 'cancelled' && !detail;
   const next = names?.[completed];
   return (
     <article className="receipt" data-status={status}>
       <details>
         <summary>
           <span className="receipt-top">
-            <span className={'status-pill ' + status}>{labels[status]}</span>
-            <strong>{headline}</strong>
+            <span className={'status-pill ' + status}>{dismissed ? '已收起' : labels[status]}</span>
+            <strong>{bubble ? '回复气泡' : headline}</strong>
             <Icon name="right" />
           </span>
           <span className="receipt-info">
             <span>{sources[source]}</span>
             <span>
-              {completed} / {total} 步
+              {dismissed ? '对话内容不受影响' : completed + ' / ' + total + ' 步'}
               {status === 'running' && next && total > 1 ? ' · ' + next : ''}
             </span>
             <time title={new Date(receipt.updatedAt).toLocaleString('zh-CN')}>

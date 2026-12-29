@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { petDragSchema, petPlacementSchema, pointerRegionsSchema } from '../contracts/pointer';
 import { z } from 'zod';
 import { Controller } from '../runtime/controller';
+import type { Receipt } from '../protocol/schema';
 import { Journal } from '../runtime/journal';
 import { startServer } from '../transports/http';
 import { AnelfClient } from '../integrations/anelf/client';
@@ -196,7 +197,10 @@ async function start(): Promise<void> {
   });
   const syncContext = () => anelf.updateContext();
   controller.models.on('change', syncContext);
-  controller.on('receipt', syncContext);
+  controller.on('receipt', (receipt: Receipt, owner: string) => {
+    if (owner === 'external' && receipt.status === 'accepted') void anelf.dismissReply();
+    syncContext();
+  });
   pet.on('show', syncContext);
   pet.on('hide', syncContext);
   const connection = new ConnectionService(settings, anelf);
@@ -331,10 +335,14 @@ async function start(): Promise<void> {
     if (!line) throw new Error('这条消息已不在当前对话中');
     return clipboard.writeText(line.text);
   });
-  handle('app:stop-turn', (input) => {
-    const current = anelf.snapshot();
-    if (current.busy && current.session === input) return anelf.stop();
-  });
+  handle(
+    'app:stop-turn',
+    (input) => {
+      const current = anelf.snapshot();
+      if (current.busy && current.session === input) return anelf.stop();
+    },
+    true,
+  );
   handle('app:cancel-batch', async (input) => {
     const { id, session } = z
       .object({ id: z.string().min(1), session: z.string().min(1) })
@@ -373,6 +381,7 @@ async function start(): Promise<void> {
     library,
     sources: modelSources,
     control: controller,
+    dismissReply: () => anelf.dismissReply(),
     activate: activateModel,
     publish,
     scale: (value) => desktop.scale(value),

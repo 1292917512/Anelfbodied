@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent, MouseEvent } from 'react';
+import type { PointerEvent, MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Bounds, PetPlacement } from '../../shared/geometry';
 
 interface Callbacks {
   hitTest(x: number, y: number): boolean;
-  menu(): void;
+  menu(feedback?: boolean): void;
   touch(): void;
   talk(): void;
   dragging(active: boolean, cancelled: boolean): void;
@@ -48,7 +48,11 @@ export function usePetGestures(callbacks: Callbacks) {
     if (dragging) current.current.dragging(false, cancelled);
   };
   useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) clearTimeout(click.current);
+    };
     const blur = () => {
+      clearTimeout(click.current);
       resetHover();
       release(true);
     };
@@ -60,9 +64,11 @@ export function usePetGestures(callbacks: Callbacks) {
       }
     });
     window.addEventListener('blur', blur);
+    window.addEventListener('keydown', escape);
     return () => {
       clearTimeout(click.current);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('keydown', escape);
       window.embodied.capturePet(false);
       window.embodied.dragPet(null);
       off();
@@ -72,6 +78,19 @@ export function usePetGestures(callbacks: Callbacks) {
     pressed,
     drag,
     handlers: {
+      onContextMenu(event: MouseEvent<HTMLButtonElement>) {
+        event.preventDefault();
+        clearTimeout(click.current);
+        if (drag.current) return;
+        if (current.current.hitTest(event.clientX, event.clientY)) current.current.menu(false);
+      },
+      onKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+          event.preventDefault();
+          clearTimeout(click.current);
+          current.current.menu(false);
+        }
+      },
       onPointerDown(event: PointerEvent<HTMLButtonElement>) {
         if (event.button !== 0 || !event.isPrimary) return;
         if (!current.current.hitTest(event.clientX, event.clientY)) {

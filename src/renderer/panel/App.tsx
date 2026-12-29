@@ -161,7 +161,7 @@ export function App() {
         <main className="detail-scroll" key="appearance">
           <AppearancePanel
             busy={snapshot.receipts.some(
-              (r) => r.source !== 'preview' && (r.status === 'running' || r.status === 'accepted'),
+              (r) => r.source === 'agent' && (r.status === 'running' || r.status === 'accepted'),
             )}
             appearance={snapshot.appearance}
             behaviors={snapshot.behaviors}

@@ -149,9 +149,26 @@ describe('behavior extension and preferences', () => {
     expect(regionContains(wheel, 120, 3)).toBe(true);
     expect(regionContains(wheel, 120, 120)).toBe(true);
   });
+  it('uses free space above a narrow body and scales down only on very small displays', () => {
+    const portrait = wheelPosition(
+      { width: 360, height: 640 },
+      { x: 110, y: 420, width: 140, height: 140 },
+    );
+    expect(portrait.diameter).toBe(240);
+    expect(portrait.y + portrait.diameter).toBeLessThanOrEqual(408);
+    for (const viewport of [
+      { width: 200, height: 350 },
+      { width: 290, height: 220 },
+    ]) {
+      const wheel = wheelPosition(viewport, { x: 80, y: 0, width: 200, height: 220 });
+      expect(wheel.diameter).toBe(Math.min(viewport.width, viewport.height) - 24);
+      expect(wheel.x + wheel.diameter).toBeLessThanOrEqual(viewport.width);
+      expect(wheel.y + wheel.diameter).toBeLessThanOrEqual(viewport.height);
+    }
+  });
   it('constrains the opaque silhouette only at the viewport edge', () => {
     const pose = { x: 0, y: -0.14 };
-    const silhouette = { x: 0.10, y: 0.01, width: 0.8, height: 0.96 };
+    const silhouette = { x: 0.1, y: 0.01, width: 0.8, height: 0.96 };
     expect(fitPose(pose, silhouette, { x: -1, y: -1, width: 3, height: 3 }).y).toBe(-0.14);
     expect(fitPose(pose, silhouette, { x: -1, y: 0, width: 3, height: 3 }).y).toBeCloseTo(-0.01);
   });

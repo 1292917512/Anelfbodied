@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot } from '../../contracts/client';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
+import { submitOnEnter } from '../composer';
 
 type Run = (task: () => Promise<unknown>) => void;
 
@@ -311,17 +312,7 @@ export function HistoryPanel({
             value={text}
             placeholder={online ? (busy ? '可以先写下一条…' : '说点什么…') : '连接后即可发送'}
             onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing &&
-                event.keyCode !== 229
-              ) {
-                event.preventDefault();
-                send();
-              }
-            }}
+            onKeyDown={(event) => submitOnEnter(event, send)}
           />
           <div className="compose-actions">
             <small>

@@ -3,6 +3,8 @@ import type { CompanionState } from '../../contracts/client';
 import type { PetState } from './engine';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
+import { submitOnEnter } from '../composer';
+import { Question } from './Question';
 
 export function PetBubble({
   state,
@@ -18,32 +20,33 @@ export function PetBubble({
   companion: CompanionState;
   open: boolean;
   close(): void;
-  answer(text: string): void;
+  answer(id: string, text: string): void;
   connect(): void;
   history(): void;
   placement: CSSProperties;
 }) {
   const [draft, setDraft] = useState('');
-  const [response, setResponse] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const [turnError, setTurnError] = useState('');
+  const [stopping, setStopping] = useState(false);
   const sending = useRef(false);
-  useEffect(() => {
+  const online = companion.status === 'online';
+  const composing = open && !state.prompt;
+  const thinking = companion.busy && !state.text && !state.prompt;
+  const canSend = !!draft.trim() && online && !companion.busy;
+  useLayoutEffect(() => {
     setDraft('');
     setError('');
   }, [companion.settingsRevision]);
   useEffect(() => setTurnError(companion.turnError ?? ''), [companion.turnError]);
   const alert = error || turnError;
   useEffect(() => {
-    if (!open || state.question) return;
+    if (!composing) return;
     window.embodied.focusPet(true);
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [open, state.question]);
-  useEffect(() => {
-    setResponse('');
-  }, [state.question]);
+  }, [composing]);
   const run = async (task: () => Promise<unknown>) => {
     setError('');
     try {
@@ -57,28 +60,42 @@ export function PetBubble({
     }
   };
   const send = () => {
-    if (!draft.trim() || companion.status !== 'online' || companion.busy || sending.current) return;
+    if (!canSend || sending.current) return;
     const text = draft;
     sending.current = true;
     void run(async () => {
       try {
         await window.embodied.send(text, companion.settingsRevision);
         setDraft((previous) => (previous === text ? '' : previous));
-        close();
+        // A slow acknowledgement must not dismiss a new draft or a question.
+        if (input.current?.value === text) close();
       } finally {
         sending.current = false;
       }
     });
   };
-  const thinking = companion.busy && !state.text && !state.question;
+  const stop = () => {
+    if (stopping) return;
+    setStopping(true);
+    void run(async () => {
+      try {
+        if (companion.busy && companion.turn) await window.embodied.stopTurn(companion.turn);
+        else await window.embodied.stop();
+      } finally {
+        setStopping(false);
+      }
+    });
+  };
   const stream = useRef<HTMLParagraphElement>(null);
   const answerText = useRef<HTMLParagraphElement>(null);
   const reading = useRef({ follow: true, top: 0, streamed: false });
+  const [away, setAway] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const isReply = Boolean(state.text && state.text === companion.replyPreview);
   useLayoutEffect(() => {
     // The draft clears before the final bubble arrives. Keep its reading position for this turn.
     reading.current = { follow: true, top: 0, streamed: false };
+    setAway(false);
   }, [companion.turn]);
   useLayoutEffect(() => {
     const node = stream.current;
@@ -88,43 +105,103 @@ export function PetBubble({
   }, [thinking, companion.draft]);
   useLayoutEffect(() => {
     const node = answerText.current;
-    setShowHistory(Boolean(node && isReply && node.scrollHeight > node.clientHeight));
-    if (!node) return;
+    if (!node || !isReply) {
+      setShowHistory(false);
+      if (node) node.scrollTop = 0;
+      return;
+    }
     const { streamed, follow, top } = reading.current;
-    node.scrollTop = isReply && streamed ? (follow ? node.scrollHeight : top) : 0;
-  }, [isReply, state.text, state.question]);
-  if (!open && !state.text && !state.question && !thinking && !alert) return null;
+    node.scrollTop = streamed ? (follow ? node.scrollHeight : top) : 0;
+    const measure = () => setShowHistory(node.scrollHeight > node.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return () => observer.disconnect();
+  }, [isReply, state.text, companion.turn]);
+  if (!open && !state.text && !state.prompt && !thinking && !alert) return null;
+  const stopLabel = companion.busy ? '停止本轮回复' : '停止当前动作';
   return (
-    <div className={`pet-bubble ${open ? 'typing' : ''}`} style={placement} role="status">
-      {(open || thinking) && (
+    <div
+      className={'pet-bubble' + (composing ? ' typing' : '')}
+      style={placement}
+      role="group"
+      aria-label="桌宠对话"
+    >
+      {(composing || thinking) && (
         <div className="bubble-tools">
-          <span>
-            {thinking
-              ? '想一想…'
-              : companion.status === 'online'
-                ? '我在听'
-                : connectionLabels[companion.status]}
-          </span>
-          {(companion.busy || companion.active) && (
+          {thinking ? (
+            <span className="thinking-label" role="status">
+              {companion.draft ? '正在回复' : '正在思考'}
+              <span className="typing-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          ) : online ? (
+            <span className="online-label">我在听</span>
+          ) : (
+            <button
+              className="bubble-connect"
+              onClick={connect}
+              title={connectionLabels[companion.status] + ' · 查看连接'}
+            >
+              {companion.status === 'offline'
+                ? '连接你的 AI ↗'
+                : connectionLabels[companion.status] + ' · 查看连接 ↗'}
+            </button>
+          )}
+          {thinking && away && companion.draft && (
             <button
               className="icon-button"
-              aria-label="停止当前动作"
-              title="停止当前动作"
-              onClick={() => void run(() => window.embodied.stop())}
+              title="回到最新"
+              aria-label="回到最新"
+              onClick={() => {
+                const node = stream.current;
+                reading.current.follow = true;
+                if (node) node.scrollTop = node.scrollHeight;
+                setAway(false);
+              }}
+            >
+              <Icon name="down" />
+            </button>
+          )}
+          {composing && !showHistory && (
+            <button
+              className="icon-button"
+              title="打开对话面板"
+              aria-label="打开对话面板"
+              onClick={history}
+            >
+              <Icon name="history" />
+            </button>
+          )}
+          {(companion.busy || companion.active) && (
+            <button
+              className="icon-button stop-reply"
+              aria-label={stopLabel}
+              title={stopLabel}
+              onClick={stop}
+              disabled={stopping}
             >
               <Icon name="stop" />
             </button>
           )}
-          {open && (
-            <button className="icon-button" aria-label="收起输入气泡" onClick={close}>
+          {composing && (
+            <button
+              className="icon-button"
+              aria-label="收起输入气泡"
+              title="收起 · Esc"
+              onClick={close}
+            >
               <Icon name="close" />
             </button>
           )}
         </div>
       )}
-      {(state.text || state.question) && (
-        <p ref={answerText} className="bubble-text">
-          {state.text || state.question}
+      {state.text && (
+        <p ref={answerText} className="bubble-text" dir="auto" aria-live="polite">
+          {state.text}
         </p>
       )}
       {showHistory && isReply && (
@@ -135,95 +212,54 @@ export function PetBubble({
       {thinking && companion.draft && (
         <p
           className="bubble-text draft"
+          dir="auto"
           ref={stream}
           onScroll={(event) => {
             const node = event.currentTarget;
-            reading.current.follow = node.scrollHeight - node.clientHeight - node.scrollTop < 24;
+            const atEnd = node.scrollHeight - node.clientHeight - node.scrollTop < 24;
+            if (atEnd || node.scrollTop < reading.current.top) reading.current.follow = atEnd;
             reading.current.top = node.scrollTop;
+            setAway(!reading.current.follow);
           }}
         >
           {companion.draft}
         </p>
       )}
-      {state.question ? (
-        <>
-          <div className="choices">
-            {state.options.map((option, index) => (
-              <button key={`${option}-${index}`} onClick={() => answer(option)}>
-                {option}
-              </button>
-            ))}
-          </div>
+      {state.prompt ? (
+        <Question
+          key={state.prompt.id}
+          prompt={state.prompt}
+          question={state.question}
+          options={state.options}
+          answer={answer}
+        />
+      ) : (
+        composing && (
           <form
-            className="bubble-answer"
+            className="bubble-compose"
             onSubmit={(event) => {
               event.preventDefault();
-              answer(response);
+              send();
             }}
           >
-            <input
-              aria-label="回答桌宠"
-              placeholder="或者告诉我你的想法…"
-              value={response}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  (event.nativeEvent.isComposing || event.keyCode === 229)
-                )
-                  event.preventDefault();
-              }}
-              onChange={(event) => setResponse(event.target.value)}
-              maxLength={4000}
+            <textarea
+              ref={input}
+              rows={1}
+              dir="auto"
+              aria-label="发送消息"
+              placeholder={
+                !online ? '连接后即可发送' : companion.busy ? '可以先写下一条…' : '说点什么…'
+              }
+              maxLength={16000}
+              title="Enter 发送 · Shift+Enter 换行"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => submitOnEnter(event, send)}
             />
-            <button type="submit" disabled={!response.trim()} aria-label="确认回答">
+            <button type="submit" aria-label="发送消息" title="发送 · Enter" disabled={!canSend}>
               <Icon name="arrow" />
             </button>
           </form>
-        </>
-      ) : (
-        open && (
-          <>
-            {companion.status !== 'online' && (
-              <button className="bubble-connect" onClick={connect}>
-                连接你的 AI ↗
-              </button>
-            )}
-            <form
-              className="bubble-compose"
-              onSubmit={(event) => {
-                event.preventDefault();
-                send();
-              }}
-            >
-              <textarea
-                ref={input}
-                rows={1}
-                aria-label="发送消息"
-                placeholder="说点什么…"
-                maxLength={16000}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === 'Enter' &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                aria-label="发送消息"
-                disabled={!draft.trim() || companion.status !== 'online' || companion.busy}
-              >
-                <Icon name="arrow" />
-              </button>
-            </form>
-          </>
         )
       )}
       {alert && (
@@ -241,7 +277,9 @@ export function PetBubble({
           </button>
         </div>
       )}
-      {open && companion.detail && <p className="bubble-note">{companion.detail}</p>}
+      {composing && companion.detail && companion.detail !== alert && (
+        <p className="bubble-note">{companion.detail}</p>
+      )}
     </div>
   );
 }

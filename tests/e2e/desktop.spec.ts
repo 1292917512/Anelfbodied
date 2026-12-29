@@ -1304,6 +1304,97 @@ test('stdio MCP shares the running desktop instance', async () => {
   }
 });
 
+test('questions keep the answer visible, jump to choices, and isolate identical prompts', async () => {
+  const client = await connectMcp();
+  try {
+    const question = '我整理了这些要点，请看完再选择。\n'.repeat(42);
+    const prompt = {
+      action: 'ask',
+      question,
+      options: ['就这样', '请稍等', 'A'.repeat(100), '其他', '暂时不用'],
+    };
+    const pending = client.callTool({
+      name: 'pet_execute',
+      arguments: { id: 'long-prompt', commands: [prompt, prompt] },
+    });
+    const entry = pet.getByLabel('回答桌宠');
+    const choices = pet.getByRole('button', { name: '5 个选项' });
+    await expect(choices).toBeVisible();
+    await expect(pet.getByRole('timer')).toContainText('秒');
+    const bubble = pet.locator('.pet-bubble');
+    expect((await bubble.boundingBox())!.height).toBeLessThan(380);
+    await expect(entry).toBeInViewport({ ratio: 0.99 });
+    await entry.fill('第一题的草稿');
+    await entry.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(entry).toHaveValue('第一题的草稿');
+    await choices.click();
+    const yes = pet.getByRole('button', { name: '就这样' });
+    await expect(yes).toBeFocused();
+    await expect(yes).toBeInViewport();
+    await yes.press('Enter');
+    await expect(choices).toBeVisible();
+    await expect(entry).toHaveValue('');
+    await pet.locator('.pet-body').dblclick({ force: true });
+    await expect(entry).toBeFocused();
+    await entry.fill('第一行');
+    await entry.press('Shift+Enter');
+    await entry.pressSequentially('OK');
+    await entry.press('Enter');
+    expect((await pending).structuredContent).toMatchObject({
+      status: 'completed',
+      results: [{ answer: '就这样' }, { answer: '第一行\nOK' }],
+    });
+    await expect(bubble).toHaveCount(0);
+  } finally {
+    await client.close();
+  }
+});
+
+test('wheel is steady during travel, respects keyboard navigation and reduced motion', async () => {
+  const body = pet.locator('.pet-body');
+  const menu = pet.getByRole('menu');
+  const chat = pet.getByRole('menuitem', { name: '和桌宠聊天' });
+  await pet.emulateMedia({ reducedMotion: 'no-preference' });
+  await body.focus();
+  await body.press('Shift+F10');
+  await expect(chat).toBeFocused();
+  await pet.keyboard.press('Shift+Tab');
+  await expect(pet.getByRole('button', { name: '收起轮盘' })).toBeFocused();
+  await pet.keyboard.press('Tab');
+  await expect(chat).toBeFocused();
+  await pet.keyboard.press('ArrowRight');
+  await pet.keyboard.press('ArrowRight');
+  await pet.keyboard.press('ArrowRight');
+  await expect(pet.getByRole('menuitem', { name: '对话记录' })).toBeFocused();
+  const point = await menu.boundingBox();
+  const anchor = await body.boundingBox();
+  await request(
+    '/v1/commands',
+    command('travel', [{ action: 'move', x: 0.05, y: 0.1, durationMs: 4000 }]),
+  );
+  await expect.poll(async () => (await body.boundingBox())!.x).toBeLessThan(anchor!.x - 40);
+  expect(await menu.boundingBox()).toEqual(point);
+  await pet.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
+  expect((await body.boundingBox())!.x).toBeLessThan(anchor!.x * 0.2);
+  expect((await (await request('/v1/receipts/travel')).json()).status).toEqual('running');
+  await pet.getByRole('menuitem', { name: '停止当前动作' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect
+    .poll(async () => (await (await request('/v1/receipts/travel')).json()).status)
+    .toBe('cancelled');
+  await body.click({ force: true, button: 'right' });
+  await expect(menu).toBeVisible();
+  expect(
+    await menu.evaluate(
+      (node) =>
+        node.getAnimations({ subtree: true }).filter((x) => x.playState === 'running').length,
+    ),
+  ).toBe(0);
+  await pet.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+});
+
 test('keeps questions within the screen at all movement boundaries', async () => {
   for (const [x, y] of [
     [0, 0],
@@ -2478,6 +2569,35 @@ test('panel composes, searches, copies and stops only the current channel reply'
     await input.fill('多行草稿\n'.repeat(11));
     await expect.poll(bottom).toBe(true);
     await expect(latest).not.toBeVisible();
+    // Sending again must not wait for the previous eight-second reply bubble.
+    await expect(pet.locator('.bubble-text')).toHaveText('第二轮完成');
+    await input.fill('直接追问');
+    await input.press('Enter');
+    await expect.poll(() => messages.length).toBe(3);
+    frame({ type: 'delta', turn_id: 'follow-up', delta: '跟进中' });
+    await expect(pet.locator('.bubble-text.draft')).toHaveText('跟进中', { timeout: 2500 });
+    await request(
+      '/v1/commands',
+      command('concurrent', [{ action: 'emote', name: 'thinking', durationMs: 30000 }]),
+    );
+    await pet.getByRole('button', { name: '停止本轮回复' }).click();
+    await expect.poll(() => stops.length).toBe(2);
+    expect(stops.at(-1)).toMatchObject({ run_id: 'follow-up' });
+    expect((await (await request('/v1/receipts/concurrent')).json()).status).toBe('running');
+    await request('/v1/cancel', { id: 'concurrent' });
+    await input.fill('换个动作');
+    await input.press('Enter');
+    await expect.poll(() => messages.length).toBe(4);
+    frame({ type: 'reply', content: '这一轮已完成' });
+    frame({ type: 'turn_end', reason: 'completed' });
+    await expect(pet.locator('.bubble-text')).toHaveText('这一轮已完成');
+    await request(
+      '/v1/commands',
+      command('urgent', [{ action: 'ask', question: '现在可以继续吗？' }]),
+    );
+    await expect(pet.getByLabel('回答桌宠')).toBeVisible({ timeout: 2500 });
+    await expect(panel.getByText('这一轮已完成')).toBeVisible();
+    await request('/v1/cancel', { id: 'urgent' });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -2551,6 +2671,9 @@ test('message streams follow new text, keep a manual reading position and show a
     frame({ type: 'delta', delta: '新增的一行' });
     await expect(draft).toContainText('新增的一行');
     expect(await draft.evaluate((node) => node.scrollTop)).toBeLessThan(2);
+    await pet.getByRole('button', { name: '回到最新' }).click();
+    await expect.poll(() => draft.evaluate(atEnd)).toBe(true);
+    await expect(pet.getByRole('button', { name: '回到最新' })).not.toBeVisible();
     frame({ type: 'turn_end', reason: 'failed' });
     await expect(pet.getByRole('alert')).toContainText('失败');
     await panel.getByRole('button', { name: '收起浮层' }).click();

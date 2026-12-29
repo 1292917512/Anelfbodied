@@ -38,6 +38,7 @@ export class AnelfClient extends EventEmitter {
   private context?: SessionContext;
   private generation = 0;
   private turn?: Turn;
+  private bubble?: { owner: string; id: string };
   private messageStreams?: boolean;
   private refreshing?: AbortController;
   private stopped = false;
@@ -61,6 +62,13 @@ export class AnelfClient extends EventEmitter {
   }
   updateContext(interaction?: Interaction): void {
     this.context?.update(interaction);
+  }
+  /** The transcript is durable for the session. Its temporary reading time never blocks new work. */
+  async dismissReply(): Promise<void> {
+    const bubble = this.bubble;
+    if (!bubble) return;
+    this.bubble = undefined;
+    await this.controller.cancel(bubble.owner, { id: bubble.id });
   }
   live() {
     const { status, detail, draft, busy, turnError } = this.state;
@@ -128,6 +136,7 @@ export class AnelfClient extends EventEmitter {
   }
   async disconnect(): Promise<void> {
     this.generation++;
+    this.bubble = undefined;
     this.finishTurn();
     this.refreshing?.abort();
     const cleanup = this.context?.close();
@@ -153,6 +162,7 @@ export class AnelfClient extends EventEmitter {
     if (this.state.status !== 'online' || this.state.busy || this.abort?.signal.aborted)
       throw new Error('请等待连接或当前回复结束');
     if (!text.trim() || text.length > 16000) throw new Error('消息不能为空，最多 16000 字');
+    void this.dismissReply();
     this.state.session = randomUUID();
     const turn: Turn = { id: randomUUID(), scope: 'opening', abort: new AbortController() };
     this.turn = turn;
@@ -258,6 +268,7 @@ export class AnelfClient extends EventEmitter {
   }
   async stop(signal?: AbortSignal): Promise<void> {
     const session = this.state.session;
+    this.bubble = undefined;
     const turn = this.turn;
     this.stopped = true;
     this.state.session = randomUUID();
@@ -524,17 +535,22 @@ export class AnelfClient extends EventEmitter {
       .update(this.state.session + text)
       .digest('hex')
       .slice(0, 24);
-    this.addLine(`reply-${digest}`, 'assistant', text);
+    const id = `reply-${digest}`;
+    this.addLine(id, 'assistant', text);
     if (this.stopped) return;
     try {
-      if (!this.controller.get(this.owner(), `reply-${digest}`))
-        this.controller.submit(this.owner(), {
+      const owner = this.owner();
+      if (!this.controller.get(owner, id)) {
+        void this.dismissReply();
+        this.controller.submit(owner, {
           protocol: PROTOCOL,
-          id: `reply-${digest}`,
+          id,
           session: this.state.session,
           expiresAt: Date.now() + 60000,
           commands: [{ action: 'say', text: replyPreview(text), durationMs: 8000 }],
         });
+        this.bubble = { owner, id };
+      }
     } catch {
       this.state.detail = '回复气泡未显示，请在对话记录中查看';
     }

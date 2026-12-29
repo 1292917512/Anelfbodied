@@ -41,6 +41,7 @@ export function Pet() {
   });
   const [typing, setTyping] = useState(false);
   const [wheel, setWheel] = useState(false);
+  const wheelOrigin = useRef<Bounds | undefined>(undefined);
   const [controlBounds, setControlBounds] = useState<Bounds>(fullModelBounds);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState('');
@@ -81,6 +82,13 @@ export function Pet() {
   const talk = () => {
     setWheel(false);
     setNotice('');
+    if (engine.current?.state.question) {
+      window.embodied.focusPet(true);
+      pointer.anchor.current
+        ?.querySelector<HTMLTextAreaElement>('.bubble-answer textarea')
+        ?.focus();
+      return;
+    }
     if (typing) close();
     else {
       measureControls();
@@ -94,7 +102,13 @@ export function Pet() {
   const toggleWheel = () => {
     if (wheel) close();
     else {
-      measureControls();
+      const bounds = measureControls();
+      const current = engine.current?.state ?? state;
+      wheelOrigin.current = visibleModelBounds(
+        petAnchor(size, current, scale, current.bounds),
+        diameter,
+        bounds,
+      );
       setTyping(false);
       setWheel(true);
     }
@@ -108,8 +122,8 @@ export function Pet() {
         lookLayer.current.style.rotate = eyes || x === 0 ? '' : (x * 2).toFixed(2) + 'deg';
     },
     bounds: pointer.bounds,
-    menu: () => {
-      behavior.trigger('touch');
+    menu: (feedback = true) => {
+      if (feedback && !wheel) behavior.trigger('touch');
       toggleWheel();
     },
     touch,
@@ -129,12 +143,14 @@ export function Pet() {
     },
   });
   useEffect(() => {
+    const preference = matchMedia('(prefers-reduced-motion: reduce)');
     const runtime = new PetEngine(
       setState,
       (id, result) => window.embodied.answer(id, result),
       (action, signal) =>
         model.current?.execute(action, signal) ??
         Promise.resolve({ outcome: 'failed', detail: 'Model is loading' }),
+      () => preference.matches,
     );
     engine.current = runtime;
     const resize = () => setSize({ width: innerWidth, height: innerHeight });
@@ -160,12 +176,18 @@ export function Pet() {
       }
       runtime.dispatch(order);
     });
-    const offState = window.embodied.onCompanion(setCompanion);
+    let received = false;
+    const offState = window.embodied.onCompanion((next) => {
+      received = true;
+      setCompanion(next);
+    });
     const offPreview = window.embodied.onScalePreview(setScalePreview);
     const offDraft = window.embodied.onDraft((draft) =>
       setCompanion((previous) => (previous.draft === draft ? previous : { ...previous, draft })),
     );
-    void window.embodied.companion().then(setCompanion);
+    void window.embodied.companion().then((initial) => {
+      if (!received) setCompanion(initial);
+    });
     window.embodied.ready();
     return () => {
       window.removeEventListener('resize', resize);
@@ -225,7 +247,13 @@ export function Pet() {
     window.embodied.showPanel(view);
   };
   return (
-    <div className="pet-stage" ref={pointer.anchor}>
+    <div
+      className="pet-stage"
+      ref={pointer.anchor}
+      onPointerDownCapture={(event) => {
+        if (wheel && (event.target as Element).closest('.pet-bubble')) setWheel(false);
+      }}
+    >
       <div
         className="pet-anchor"
         style={{ left: x, top: y, width: diameter, height: diameter }}
@@ -236,7 +264,7 @@ export function Pet() {
           companion={companion}
           open={typing}
           close={close}
-          answer={(text) => engine.current?.answer(text)}
+          answer={(id, text) => engine.current?.answer(id, text)}
           connect={() => openPanel('settings')}
           history={() => openPanel('history')}
           placement={bubblePlacement(size, visible, { x, y, width: diameter, height: diameter })}
@@ -259,8 +287,8 @@ export function Pet() {
             className="behavior-mark"
             aria-hidden="true"
             style={{
-              left: Math.max(8, Math.min(size.width - 28, visible.x + visible.width * 0.85)) - x,
-              top: Math.max(8, visible.y - 24) - y,
+              left: Math.max(5, Math.min(size.width - 32, visible.x + visible.width * 0.9)) - x,
+              top: Math.max(5, Math.min(size.height - 30, visible.y + visible.height * 0.04)) - y,
             }}
           >
             {behavior.mark}
@@ -272,10 +300,8 @@ export function Pet() {
           className={`pet-body ${gestures.pressed ? 'pressed' : ''}`}
           style={{ width: diameter, height: diameter }}
           {...gestures.handlers}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            if (pointer.hitTest(event.clientX, event.clientY)) toggleWheel();
-          }}
+          aria-haspopup="menu"
+          aria-expanded={wheel}
         >
           <span className="skin-look" ref={lookLayer}>
             <span className="skin-frame" ref={behavior.frame}>
@@ -305,7 +331,7 @@ export function Pet() {
       </div>
       {wheel && (
         <PetWheel
-          position={wheelPosition(size, visible, occupied)}
+          position={wheelPosition(size, wheelOrigin.current ?? visible, occupied)}
           busy={companion.active || companion.busy}
           close={() => {
             setWheel(false);

@@ -19,6 +19,7 @@ export function registerAppearance(
     library: ModelLibrary;
     sources: readonly ModelSourceProvider[];
     control: Controller;
+    dismissReply(): Promise<void>;
     activate(): void;
     publish(): void;
     scale(value: number): void;
@@ -52,7 +53,9 @@ export function registerAppearance(
   });
   handle('app:reload-model', activate);
   let previewId: string | undefined;
+  let requestGeneration = 0;
   const stopPreview = async () => {
+    requestGeneration++;
     if (previewId) await control.cancel('preview', { id: previewId });
   };
   // A preview never queues behind a task and gives way when a real task arrives.
@@ -68,11 +71,14 @@ export function registerAppearance(
       .object({ name: z.string(), revision: z.string() })
       .strict()
       .parse(input);
-    if (control.active) throw new Error('桌宠正在执行动作，请等当前动作结束后再预览。');
     const model = control.models.snapshot();
     const action = model?.actions.find((item) => item.name === name);
     if (!model || !action || model.revision !== revision)
       throw new Error('形象已更换，请重新选择动作。');
+    const generation = ++requestGeneration;
+    await context.dismissReply();
+    if (requestGeneration !== generation || !panel.isVisible()) return;
+    if (control.active) throw new Error('桌宠正在执行动作，请等当前动作结束后再预览。');
     const id = randomUUID();
     previewId = id;
     try {
