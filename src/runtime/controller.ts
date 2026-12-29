@@ -12,7 +12,7 @@ import {
   type Receipt,
 } from '../protocol/schema';
 import { Journal, recordKey } from './journal';
-import type { ActionDriver, ControlService } from './ports';
+import type { ActionDriver, ControlService, ReceiptWait } from './ports';
 import { ModelRegistry } from './model-registry';
 interface Job {
   owner: string;
@@ -22,6 +22,7 @@ interface Job {
   abort: AbortController;
   deadline?: ReturnType<typeof setTimeout>;
   done: Promise<Receipt>;
+  observers: Set<() => void>;
   resolve: (receipt: Receipt) => void;
 }
 
@@ -91,6 +92,7 @@ export class Controller extends EventEmitter implements ControlService {
       receipt,
       abort: new AbortController(),
       done,
+      observers: new Set(),
       resolve: finish,
     };
     this.journal.put({
@@ -133,8 +135,28 @@ export class Controller extends EventEmitter implements ControlService {
     for (const { receipt, command } of this.jobs.values())
       if (receipt.status === 'running') return command.commands[receipt.completed]?.action;
   }
-  async wait(owner: string, id: string): Promise<Receipt> {
+  async wait(owner: string, id: string, options?: ReceiptWait): Promise<Receipt> {
+    options?.signal.throwIfAborted();
     const job = this.jobs.get(recordKey(owner, id));
+    if (job && options) {
+      const { signal, waitMs } = options;
+      if (waitMs > 0 && !terminal(job.receipt)) {
+        // Detach timed-out observers immediately, even if the job waits for a long answer.
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', done);
+            job.observers.delete(done);
+            resolve();
+          };
+          const timer = setTimeout(done, waitMs);
+          job.observers.add(done);
+          signal.addEventListener('abort', done, { once: true });
+        });
+        signal.throwIfAborted();
+      }
+      return structuredClone(job.receipt);
+    }
     const receipt = job ? await job.done : this.get(owner, id);
     if (!receipt) throw new ControlError('not_found', 'Command not found', 404);
     return structuredClone(receipt);
@@ -201,6 +223,7 @@ export class Controller extends EventEmitter implements ControlService {
     const queued = this.queue.indexOf(job);
     if (queued >= 0) this.queue.splice(queued, 1);
     job.resolve(structuredClone(job.receipt));
+    for (const notify of job.observers) notify();
   }
   private async drain(): Promise<void> {
     if (this.draining) return;

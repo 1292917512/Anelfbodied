@@ -155,6 +155,34 @@ describe('shared controller', () => {
     }
   });
 
+  it('releases receipt observers after timeouts, cancelled reads and terminal results', async () => {
+    vi.useFakeTimers();
+    const driver = new Driver(),
+      controller = new Controller(driver, new Journal());
+    try {
+      controller.submit('one', command('read'));
+      const reader = new AbortController();
+      const read = () => controller.wait('one', 'read', { waitMs: 500, signal: reader.signal });
+      const initial = vi.getTimerCount();
+      const timed = read();
+      await vi.advanceTimersByTimeAsync(501);
+      expect((await timed).status).toBe('running');
+      expect(vi.getTimerCount()).toBe(initial);
+      const abort = new AbortController();
+      const cancelled = controller.wait('one', 'read', { waitMs: 1000, signal: abort.signal });
+      abort.abort();
+      await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+      expect(vi.getTimerCount()).toBe(initial);
+      const final = read();
+      driver.resolve?.({ outcome: 'completed' });
+      expect((await final).status).toBe('completed');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await controller.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects stale messages and bounds queue capacity', async () => {
     const controller = new Controller(new Driver(), new Journal());
     expect(() =>

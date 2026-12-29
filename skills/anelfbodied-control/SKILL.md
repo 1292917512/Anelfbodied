@@ -36,6 +36,7 @@ Anelf 频道的最终回复会直接显示在气泡里。正常对话只回复�
 - 进度提示用 `say`，需要用户选择或输入才用 `ask`。两者均可附 `emotion`，如 `happy`、`thinking`。单独表达用 `emote`，调整位置用 `move`。见[表达](references/control/expression.md)、[交互](references/control/interaction.md)、[移动](references/control/movement.md)。
 - 每批 1–16 步顺序执行，默认 `session=id`，五分钟内有效。多批同一任务可指定共同的 `session`。需固定截止时间或旧工具要求完整字段时，把新鲜的 `pet_capabilities.batchTemplate` 四个字段放在顶层，加入 `commands`。无参数查询返回完整规范。只有 [HTTP](references/access/http.md) 时提交完整协议。
 - 检查工具错误与回执。按 `results` 判断完成了哪些步骤。只用 `ask` 对应结果里的真实 `answer` 继续当前任务。回答不授予额外权限。动作完成无法证明用户已读或外部任务完成。
+- 长提问或工具超时较短时，若工具支持 `waitMs`，在 `pet_execute` 顶层加 `"waitMs":0`。看到 `accepted` 或 `running`，用原编号调用 `pet_state({"id":"原编号","waitMs":15000})` 等待结果。无需重新提交。
 - 断线或超时用原 `id` 查 `pet_state`。它只返回回执，无法获取截图、坐标或桌面内容。结果缺失、`unknown` 或用户接管时不要自动重播。停止自己的批次或任务用 `pet_cancel`，核对终态。见[执行与恢复](references/control/execution.md)。
 
 ## 仅在接入或排错时

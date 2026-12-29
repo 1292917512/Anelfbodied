@@ -8,6 +8,8 @@ import type { ControlService } from '../runtime/ports';
 import { productName, version } from '../shared/product';
 import { mcpResult as result, type McpExtension } from './mcp-extension';
 
+const waitMs = z.number().int().min(0).max(30000).optional();
+
 const discovery = z
   .object({
     compact: z.boolean().optional(),
@@ -59,7 +61,7 @@ export function createMcp(
         'For ordinary actions call pet_execute once with a fresh id and commands. Use pet_capabilities({compact:true}) to discover skin actions. ' +
         'Use perform only with a discovered name, the current model.revision and model.status ready. ' +
         'Keep the same session for related batches. The optional batchTemplate sets a fixed deadline. ' +
-        'Allow the client timeout to cover queueing, action durations and any user answer. ' +
+        'For a long sequence or question, set waitMs:0 and follow the same id with pet_state({id,waitMs:15000}). ' +
         'Read receipts to confirm completion; ask answers are in the corresponding results entry. ' +
         'After an interrupted call, query pet_state with the original id before deciding what to do. Never blindly replay uncertain work. ' +
         'Use pet_cancel for your own batch or task session; do not undo user takeover by automatically moving the pet back.',
@@ -100,10 +102,13 @@ export function createMcp(
     'pet_execute',
     {
       description:
-        'Send a fresh unique id and 1–16 sequential commands. Defaults to desktop-pet/1, session=id, five minutes from acceptance. Optional expiresAt is Unix ms within five minutes. Use emotion with say/ask, caption with a discovered perform action. Waits for the terminal receipt, including partial results and ask answers. After interruption read pet_state first. Only retry identical input, never replay uncertain work.',
-      inputSchema: commandSchema.partial({ protocol: true, session: true, expiresAt: true }),
+        'Send a fresh unique id and 1–16 sequential commands. Defaults to desktop-pet/1, session=id, five minutes from acceptance. Optional expiresAt is Unix ms within five minutes. Use emotion with say/ask, caption with perform. Waits for the terminal receipt by default. Optional waitMs (0–30000) returns the current receipt sooner without stopping work. For accepted/running or interrupted calls check pet_state by id, never replay uncertain work.',
+      inputSchema: commandSchema
+        .partial({ protocol: true, session: true, expiresAt: true })
+        .extend({ waitMs }),
     },
-    async (command, extra) => {
+    async ({ waitMs, ...command }, extra) => {
+      extra.signal.throwIfAborted();
       controller.submit(owner, {
         ...command,
         protocol: command.protocol ?? PROTOCOL,
@@ -116,7 +121,13 @@ export function createMcp(
       extra.signal.addEventListener('abort', cancel, { once: true });
       try {
         if (extra.signal.aborted) cancel();
-        return result(await controller.wait(owner, command.id));
+        return result(
+          await controller.wait(
+            owner,
+            command.id,
+            waitMs === undefined ? undefined : { waitMs, signal: extra.signal },
+          ),
+        );
       } finally {
         extra.signal.removeEventListener('abort', cancel);
       }
@@ -126,7 +137,7 @@ export function createMcp(
     'pet_cancel',
     {
       description:
-        'Cancel your own batch by id or task by session, wait for execution cleanup, and return partial receipts. Supplying both filters by both. Sessions reject late commands for five minutes after cancellation. An empty receipts array means no active match, not that nothing ever ran; query pet_state for the original id.',
+        'Cancel your own batch by id or task by session, wait for execution cleanup, and return partial receipts. Supplying both cancels only their matching batch. Cancelling by session alone blocks late commands for five minutes. An empty list means no active match. Check pet_state for the original id.',
       inputSchema: cancelSchema,
     },
     async (input) => result({ receipts: await controller.cancel(owner, input) }),
@@ -135,14 +146,22 @@ export function createMcp(
     'pet_state',
     {
       description:
-        'Read recent receipts or query one command by its original id. Returns receipts only, not a screenshot, live coordinates or channel status. Reading never re-executes work. Use this after a timeout or disconnection; an empty result is not proof of success.',
-      inputSchema: z.object({ id: z.string().optional() }),
+        'Read recent receipts or query one command by id. With id, optional waitMs (0–30000) waits up to that many milliseconds for completion. A timeout or cancelling this read leaves the job running. Check status and results (including ask answers). An empty list cannot confirm success.',
+      inputSchema: z
+        .object({ id: commandSchema.shape.id.optional(), waitMs })
+        .strict()
+        .refine(({ id, waitMs }) => waitMs === undefined || !!id, 'waitMs requires id'),
       annotations: { readOnlyHint: true },
     },
-    async ({ id }) =>
-      result({
-        receipts: id ? [controller.get(owner, id)].filter(Boolean) : controller.list(owner),
-      }),
+    async ({ id, waitMs }, extra) => {
+      if (!id) return result({ receipts: controller.list(owner) });
+      const receipt = controller.get(owner, id);
+      if (!receipt) return result({ receipts: [] });
+      const latest = waitMs
+        ? await controller.wait(owner, id, { waitMs, signal: extra.signal })
+        : receipt;
+      return result({ receipts: [latest] });
+    },
   );
   extensions.forEach((register) => register(server));
   return server;

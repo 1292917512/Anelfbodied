@@ -1522,6 +1522,35 @@ test('MCP question resolves from the real pet interface', async () => {
   }
 });
 
+test('an Agent can release a long ask, reconnect and collect its answer by id', async () => {
+  const client = await connectMcp();
+  const id = 'ask-reconnect';
+  try {
+    const initial = await client.callTool({
+      name: 'pet_execute',
+      arguments: {
+        id,
+        waitMs: 0,
+        commands: [{ action: 'ask', question: '先看哪个？', options: ['连接', '形象'] }],
+      },
+    });
+    expect(initial.structuredContent).toMatchObject({ id, status: 'running', completed: 0 });
+  } finally {
+    await client.close();
+  }
+  const reader = await connectMcp();
+  try {
+    const pending = reader.callTool({ name: 'pet_state', arguments: { id, waitMs: 5000 } });
+    await pet.getByRole('button', { name: '形象', exact: true }).click();
+    expect((await pending).structuredContent).toMatchObject({
+      receipts: [{ id, status: 'completed', results: [{ outcome: 'completed', answer: '形象' }] }],
+    });
+    await expect(pet.locator('.pet-bubble')).toHaveCount(0);
+  } finally {
+    await reader.close();
+  }
+});
+
 test('renderer crash produces uncertainty and recovers for new work', async () => {
   await request(
     '/v1/commands',

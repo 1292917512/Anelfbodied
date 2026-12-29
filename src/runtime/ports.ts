@@ -2,6 +2,12 @@ import type { Action, ActionResult, Cancel, Receipt, capabilities } from '../pro
 import type { ModelCapabilities } from '../protocol/model';
 import type { PresentationOrder } from '../protocol/presentation';
 
+/** Limit just the caller's wait. The command retains its own lifetime. */
+export interface ReceiptWait {
+  waitMs: number;
+  signal: AbortSignal;
+}
+
 /** Transport-independent command, discovery and receipt operations. */
 export interface ControlService {
   capabilities(): ReturnType<typeof capabilities> & { model?: ModelCapabilities };
@@ -9,7 +15,7 @@ export interface ControlService {
   commandDeadline(owner: string, id: string): number;
   get(owner: string, id: string): Receipt | undefined;
   list(owner?: string): Receipt[];
-  wait(owner: string, id: string): Promise<Receipt>;
+  wait(owner: string, id: string, options?: ReceiptWait): Promise<Receipt>;
   cancel(owner: string, target: Cancel): Promise<Receipt[]>;
 }
 

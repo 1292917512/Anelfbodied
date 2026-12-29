@@ -33,7 +33,7 @@ SSE 中断后会话流退避重连，认证失败、接口错误或证书无效�
 
 本机控制端默认 `http://127.0.0.1:46187`，控制 Token 在连接设置的「MCP / 消息协议」的“连接详情”中查看。所有请求都需要 `Authorization: Bearer <Token>`；服务仅监听回环地址，拒绝浏览器跨站请求。
 
-Streamable HTTP MCP 地址为 `/mcp`。动作工具为 `pet_capabilities`、`pet_execute`、`pet_cancel`、`pet_state`。执行最长持续五分钟，建议将工具调用超时设为 330 秒。SDK 的取消信号会传入执行控制器。另提供 `pet_connection_state`、`pet_connection_check`、`pet_configure_connection`、`pet_connection_control`，用于管理频道设置、检查接入和请求停止。详见 [MCP 连接配置](mcp-connection.md)。
+Streamable HTTP MCP 地址为 `/mcp`。动作工具为 `pet_capabilities`、`pet_execute`、`pet_cancel`、`pet_state`。执行最长持续五分钟，默认等待终态时建议将调用超时设为 330 秒。短超时客户端可在 `pet_execute` 顶层加 `"waitMs":0`，再用 `pet_state` 传原 `id` 和 `"waitMs":15000` 等待结果。取消执行调用会请求停止对应动作，取消查询只结束查询。另提供 `pet_connection_state`、`pet_connection_check`、`pet_configure_connection`、`pet_connection_control`，用于管理频道设置、检查接入和请求停止。详见 [MCP 连接配置](mcp-connection.md)。
 
 MCP 普通反馈可以直接调用 `pet_execute`。每次使用全新唯一编号，示例如下。
 

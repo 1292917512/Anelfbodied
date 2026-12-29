@@ -310,6 +310,85 @@ describe('HTTP and real MCP transport', () => {
       await client.close();
     }
   });
+  it('separates the MCP wait budget from command identity, lifetime and state-read cancellation', async () => {
+    let executions = 0;
+    let answer!: () => void;
+    controller = new Controller(
+      {
+        execute: (_action, signal) =>
+          new Promise((resolve) => {
+            executions++;
+            answer = () => resolve({ outcome: 'completed', answer: '继续' });
+            signal.addEventListener('abort', () => resolve({ outcome: 'cancelled' }), {
+              once: true,
+            });
+          }),
+      },
+      new Journal(),
+    );
+    local = await startServer(controller, token);
+    const client = new Client({ name: 'short-client-timeout', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(local.url + '/mcp'), {
+        requestInit: { headers: { Authorization: 'Bearer ' + token } },
+      }),
+    );
+    const id = 'question-bounded-wait';
+    const ask = (waitMs: number) =>
+      client.callTool({
+        name: 'pet_execute',
+        arguments: {
+          id,
+          waitMs,
+          commands: [{ action: 'ask', question: '继续吗？' }],
+        },
+      });
+    try {
+      expect((await ask(0)).structuredContent).toMatchObject({ id, status: 'running' });
+      expect((await ask(25)).structuredContent).toMatchObject({ id, status: 'running' });
+      const read = (waitMs: number, signal?: AbortSignal) =>
+        client.callTool(
+          {
+            name: 'pet_state',
+            arguments: { id, waitMs },
+          },
+          undefined,
+          { signal },
+        );
+      expect((await read(10)).structuredContent).toMatchObject({
+        receipts: [{ id, status: 'running' }],
+      });
+      const abort = new AbortController();
+      const watch = read(10000, abort.signal).catch(() => 'stopped');
+      await new Promise((resolve) => setTimeout(resolve, 35));
+      abort.abort();
+      expect(await watch).toBe('stopped');
+      expect(controller.get('external', id)?.status).toBe('running');
+      const final = read(5000);
+      setTimeout(answer, 40);
+      expect((await final).structuredContent).toMatchObject({
+        receipts: [
+          {
+            id,
+            status: 'completed',
+            results: [{ outcome: 'completed', answer: '继续' }],
+          },
+        ],
+      });
+      expect((await ask(0)).structuredContent).toMatchObject({ status: 'completed' });
+      expect(executions).toBe(1);
+      expect(
+        (await client.callTool({ name: 'pet_state', arguments: { id: 'absent', waitMs: 30000 } }))
+          .structuredContent,
+      ).toEqual({ receipts: [] });
+      for (const args of [{ waitMs: 100 }, { id: '' }, { id, waitMs: -1 }, { id, waitMs: 30001 }]) {
+        expect((await client.callTool({ name: 'pet_state', arguments: args })).isError).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   it('injects MCP SDK abort into the shared controller and clears the running action', async () => {
     let cancelled = false;
     controller = new Controller(
