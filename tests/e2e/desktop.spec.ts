@@ -860,6 +860,54 @@ test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplic
   }
 });
 
+test('model library filters results, keeps the current scan and refreshes on demand', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'pet-library-browser-'));
+  for (let i = 0; i < 23; i++) await writeFile(join(source, '练习形象' + i + '.model3.json'), '{}');
+  await writeFile(join(source, '损坏文件.wpk'), 'broken');
+  await app.evaluate(({ dialog }, directory) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+  }, source);
+  await openSettings();
+  await panel.evaluate(() =>
+    window.embodied.modelLibrary({ action: 'add-folder', provider: 'live2d' }),
+  );
+  await panel.keyboard.press('Control+4');
+  const heading = panel.locator('.model-library > summary');
+  await heading.click();
+  const list = panel.locator('.library-model');
+  await expect(list).toHaveCount(20);
+  await panel.locator('.library-models .show-more').click();
+  await expect(list).toHaveCount(24);
+  const search = panel.getByLabel('搜索模型库');
+  await search.fill('练习形象22');
+  await expect(list).toHaveCount(1);
+  await list.getByRole('button', { name: '使用' }).click();
+  await expect(list.getByRole('alert')).toBeVisible();
+  await search.fill('');
+  await panel.getByLabel('模型可用性').selectOption('unavailable');
+  await expect(list).toHaveCount(1);
+  await expect(list.getByRole('button', { name: '使用' })).toBeDisabled();
+  await search.fill('没有这一个');
+  await expect(panel.getByText('没有匹配的模型')).toBeVisible();
+  await panel.getByRole('button', { name: '清空筛选' }).click();
+  await expect(list).toHaveCount(20);
+  await writeFile(join(source, '新模型.model3.json'), '{}');
+  await panel.keyboard.press('Control+2');
+  await panel.keyboard.press('Control+4');
+  await heading.click();
+  await expect(heading).toContainText('23 个可选');
+  await panel.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(heading).toContainText('24 个可选');
+  await search.fill('新模型');
+  await expect(list).toHaveCount(1);
+  await panel.locator('.model-library').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await panel.screenshot({ path: 'test-results/library-filter.png' });
+  await panel.locator('.library-locations summary').click();
+  await panel.getByRole('button', { name: /移除来源/ }).click();
+  await expect(list).toHaveCount(0);
+  expect((await readdir(source)).length).toBe(25);
+});
+
 test('ViewerEX installed library renders every supported local model and switches safely', async () => {
   test.skip(
     !process.env.EMBODIED_VIEWEREX_FIXTURE,
@@ -880,6 +928,9 @@ test('ViewerEX installed library renders every supported local model and switche
   expect(library.models.length).toBeGreaterThan(1);
   for (const item of library.models.filter((item) => !item.detail)) {
     await panel.evaluate((id) => window.embodied.modelLibrary({ action: 'use', id }), item.id);
+    await expect(panel.locator('.library-model[data-selected="true"] strong')).toHaveText(
+      item.name,
+    );
     await expect
       .poll(async () => (await (await request('/v1/capabilities')).json()).model, {
         timeout: 25000,

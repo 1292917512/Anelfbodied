@@ -11,6 +11,7 @@ const rootSchema = z
 export class ModelLibrary {
   private roots: ModelLibrarySnapshot['roots'] = [];
   private state: ModelLibrarySnapshot;
+  private freshUntil = 0;
   private pending?: Promise<ModelLibrarySnapshot>;
   constructor(
     private readonly file: string,
@@ -39,6 +40,13 @@ export class ModelLibrary {
   snapshot(): ModelLibrarySnapshot {
     return structuredClone(this.state);
   }
+  /** Share scans across panel remounts, including scans which found no models. */
+  async browse(): Promise<ModelLibrarySnapshot> {
+    if (this.pending) return this.pending;
+    if (performance.now() < this.freshUntil || (!this.state.configured && this.state.issues.length))
+      return this.snapshot();
+    return this.refresh(!this.state.configured);
+  }
   async add(input: unknown): Promise<ModelLibrarySnapshot> {
     if (this.pending) await this.pending;
     const root = rootSchema.parse(input);
@@ -52,18 +60,16 @@ export class ModelLibrary {
       )
     ) {
       if (this.roots.length >= 32) throw new Error('最多添加 32 个模型库目录');
-      this.roots.push(root);
-      this.save();
+      this.save([...this.roots, root]);
     }
     return this.refresh();
   }
   async remove(input: unknown): Promise<ModelLibrarySnapshot> {
     if (this.pending) await this.pending;
     const root = rootSchema.parse(input);
-    this.roots = this.roots.filter(
-      (item) => item.provider !== root.provider || item.path !== root.path,
+    this.save(
+      this.roots.filter((item) => item.provider !== root.provider || item.path !== root.path),
     );
-    this.save();
     return this.refresh();
   }
   reference(id: string): ModelReference {
@@ -78,26 +84,29 @@ export class ModelLibrary {
     });
     return this.pending;
   }
-  private save() {
-    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.roots, null, 2));
+  private save(roots: ModelLibrarySnapshot['roots']) {
+    writeFileSync(`${this.file}.tmp`, JSON.stringify(roots, null, 2));
     renameSync(`${this.file}.tmp`, this.file);
+    this.roots = roots;
     this.state.configured = true;
+    this.freshUntil = 0;
   }
   private async scan(discover: boolean): Promise<ModelLibrarySnapshot> {
     const issues: string[] = [];
     if (discover) {
+      const roots = [...this.roots];
       for (const provider of this.providers) {
         for (const path of await provider.discover())
           if (
-            this.roots.length < 32 &&
-            !this.roots.some(
+            roots.length < 32 &&
+            !roots.some(
               (root) =>
                 root.provider === provider.id && root.path.toLowerCase() === path.toLowerCase(),
             )
           )
-            this.roots.push({ provider: provider.id, path });
+            roots.push({ provider: provider.id, path });
       }
-      this.save();
+      this.save(roots);
     }
     const models = new Map<string, ModelLibrarySnapshot['models'][number]>();
     for (const root of this.roots) {
@@ -116,6 +125,7 @@ export class ModelLibrary {
       models: [...models.values()],
       issues,
     };
+    this.freshUntil = performance.now() + 60_000;
     return this.snapshot();
   }
 }

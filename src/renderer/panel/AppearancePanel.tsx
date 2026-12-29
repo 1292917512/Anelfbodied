@@ -216,7 +216,7 @@ export function AppearancePanel({
         )}
       </details>
       {model && <ActionPanel model={model} busy={busy} run={run} />}
-      <ModelLibraryPanel />
+      <ModelLibraryPanel activeSkin={selected.linked ? selected.id : undefined} />
       <details className="disclosure">
         <summary>资源与开发</summary>
         <p className="hint">

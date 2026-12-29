@@ -1,8 +1,17 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { readLocal } from './archive';
+
+async function accessible(path: string) {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Searches Steam library manifests and standard install locations, without a whole-disk crawl. */
 export async function discoverViewerEx(): Promise<string[]> {
@@ -22,7 +31,7 @@ export async function discoverViewerEx(): Promise<string[]> {
   for (const drive of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
     for (const folder of ['SteamLibrary', 'Steam', 'Program Files (x86)/Steam']) {
       const path = resolve(`${drive}:\\`, folder);
-      if (existsSync(join(path, 'steamapps'))) steam.add(path);
+      if (await accessible(join(path, 'steamapps'))) steam.add(path);
     }
   }
   for (const root of [...steam]) {
@@ -50,9 +59,9 @@ export async function discoverViewerEx(): Promise<string[]> {
       /* Fall back to the application's standard folder. */
     }
     const app = join(library, 'steamapps/common', folder);
-    if (existsSync(app)) roots.add(app);
+    if (await accessible(app)) roots.add(app);
     const workshop = join(library, 'steamapps/workshop/content/616720');
-    if (existsSync(workshop)) roots.add(workshop);
+    if (await accessible(workshop)) roots.add(workshop);
   }
   return [...roots];
 }

@@ -17,7 +17,7 @@ import type { PetDragRequest } from './pointer';
 import type { BehaviorSettings, BindingPatch } from '../behavior/settings';
 
 export interface ModelLibraryRequest {
-  action: 'list' | 'refresh' | 'discover' | 'add-folder' | 'add-file' | 'remove' | 'use';
+  action: 'list' | 'browse' | 'refresh' | 'discover' | 'add-folder' | 'add-file' | 'remove' | 'use';
   provider?: string;
   path?: string;
   id?: string;

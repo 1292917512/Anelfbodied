@@ -106,29 +106,36 @@
 .model-library summary {
   cursor: pointer;
 }
-.model-library input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 9px;
-  margin: 10px 0;
-  border: 1px solid #dce2d3;
-  border-radius: 10px;
-}
-.model-library .button-row {
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .model-library button {
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: 12px;
+}
+.library-tools {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 1fr 1fr;
+}
+.library-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.library-tools svg {
+  width: 14px;
+  height: 14px;
 }
 .library-locations {
   margin: 12px 0;
 }
-.library-locations div {
+.library-locations div,
+.library-result,
+.library-model {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.library-locations div {
   margin: 8px 0;
 }
 .library-locations span {
@@ -138,16 +145,39 @@
   color: var(--muted);
   font-size: 11px;
 }
+.library-filter {
+  margin: 10px 0 0;
+}
+.library-result {
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.library-result button {
+  color: var(--green);
+}
 .library-models {
-  max-height: 340px;
+  max-height: min(340px, 55vh);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #c5d3cc transparent;
+  scroll-padding: 6px;
+}
+.library-models .show-more {
+  width: 100%;
+  margin-top: 6px;
 }
 .library-model {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-  border-bottom: 1px solid #e4e7de;
+  padding: 9px 6px;
+  margin-top: 6px;
+  border-radius: 11px;
+  background: var(--paper);
+}
+.library-model[data-selected='true'] {
+  background: var(--soft);
+}
+.library-model[data-selected='true'] :is(strong, small, button) {
+  color: var(--green);
 }
 .library-model > div {
   flex: 1;
@@ -156,17 +186,21 @@
 .library-model strong {
   display: block;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   overflow-wrap: anywhere;
 }
 .library-model small {
   display: block;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1.55;
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
 .model-library-error {
   color: var(--red);
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }

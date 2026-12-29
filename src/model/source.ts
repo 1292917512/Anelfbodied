@@ -7,6 +7,7 @@ export interface ModelReference {
 }
 export interface ModelCandidate {
   id: string;
+  skinId?: string;
   name: string;
   format: string;
   reference: ModelReference;

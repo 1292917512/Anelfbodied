@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { assetPath, skinSchema } from '../../../model/schema';
@@ -10,6 +11,10 @@ import { normalizePackage } from './normalize';
 import { discoverViewerEx } from './steam';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 20);
+function identity(key: string) {
+  const id = hash(key);
+  return { id, skinId: 'live2d-' + id };
+}
 function localResource(root: string, path: string): Buffer {
   let current = root;
   for (const part of assetPath.parse(path).split('/')) {
@@ -52,7 +57,7 @@ function inspect(path: string): ModelCandidate[] {
   if (path.toLowerCase().endsWith('.model3.json'))
     return [
       {
-        id: hash(resolve(path).toLowerCase()),
+        ...identity(resolve(path).toLowerCase()),
         name: basename(path).replace(/\.model3\.json$/i, ''),
         format: 'Cubism',
         reference: { provider: 'live2d', path, entry: '' },
@@ -62,7 +67,7 @@ function inspect(path: string): ModelCandidate[] {
     const model = pack.create();
     const entries = model.entries();
     return entries.map((entry, index) => ({
-      id: hash(`${model.metadata.id}/${entry.path}`),
+      ...identity(`${model.metadata.id}/${entry.path}`),
       name:
         (model.workshop.title || model.metadata.name || basename(path)) +
         (entries.length > 1 ? ` · ${entry.name} ${index + 1}` : ''),
@@ -80,14 +85,14 @@ export const live2dLibrary: ModelSourceProvider = {
   discover: discoverViewerEx,
   async scan(input) {
     const root = resolve(input);
-    if (lstatSync(root).isSymbolicLink()) throw new Error('模型库目录不能是符号链接');
-    if (lstatSync(root).isFile()) return inspect(root);
+    const stat = await lstat(root);
+    if (stat.isSymbolicLink()) throw new Error('模型库目录不能是符号链接');
+    if (stat.isFile()) return inspect(root);
     const models: ModelCandidate[] = [];
     const queue = [{ path: root, depth: 0 }];
     let count = 0;
-    while (queue.length) {
-      const item = queue.shift()!;
-      for (const file of readdirSync(item.path, { withFileTypes: true })) {
+    for (const item of queue) {
+      for (const file of await readdir(item.path, { withFileTypes: true })) {
         if (++count > 20000) throw new Error('模型库项目过多，请选择更具体的模型目录');
         const path = join(item.path, file.name);
         if (file.isSymbolicLink()) continue;
@@ -123,7 +128,7 @@ export const live2dLibrary: ModelSourceProvider = {
         manifest: skinSchema.parse({
           version: 2,
           type: 'live2d',
-          id: `live2d-${hash(resolve(reference.path).toLowerCase())}`,
+          id: identity(resolve(reference.path).toLowerCase()).skinId,
           name: file.replace(/\.model3\.json$/i, '').slice(0, 60),
           model: { file },
         }),
@@ -139,7 +144,7 @@ export const live2dLibrary: ModelSourceProvider = {
     return normalizePackage(model.model(entry), (path) => model.read(path), {
       name: model.workshop.title || model.metadata.name || basename(reference.path),
       author: model.workshop.author,
-      id: hash(`${model.metadata.id}/${entry}`),
+      skinId: identity(`${model.metadata.id}/${entry}`).skinId,
     });
   },
 };

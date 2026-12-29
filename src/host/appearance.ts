@@ -108,7 +108,16 @@ export function registerAppearance(
   handle('app:model-library', async (input) => {
     const request = z
       .object({
-        action: z.enum(['list', 'refresh', 'discover', 'add-folder', 'add-file', 'remove', 'use']),
+        action: z.enum([
+          'list',
+          'browse',
+          'refresh',
+          'discover',
+          'add-folder',
+          'add-file',
+          'remove',
+          'use',
+        ]),
         provider: z.string().optional(),
         path: z.string().optional(),
         id: z.string().optional(),
@@ -116,6 +125,7 @@ export function registerAppearance(
       .strict()
       .parse(input);
     if (request.action === 'list') return library.snapshot();
+    if (request.action === 'browse') return library.browse();
     if (request.action === 'discover' || request.action === 'refresh')
       return library.refresh(request.action === 'discover');
     if (request.action === 'remove')

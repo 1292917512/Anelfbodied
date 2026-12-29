@@ -7,7 +7,7 @@ import type { ModelSource } from '../../../model/source';
 export function normalizePackage(
   input: Record<string, unknown>,
   read: (path: string) => Buffer,
-  info: { name: string; author?: string; id: string },
+  info: { name: string; author?: string; skinId: string },
 ): ModelSource {
   if (input.Version !== 3) throw new Error('此资源不是 Cubism 3+ 模型；暂不支持 Cubism 2 或 Spine');
   const refs = z.record(z.string(), z.unknown()).parse(input.FileReferences);
@@ -72,7 +72,7 @@ export function normalizePackage(
   return {
     manifest: skinSchema.parse({
       version: 2,
-      id: `live2d-${info.id}`,
+      id: info.skinId,
       name: info.name.slice(0, 60),
       author: info.author?.slice(0, 100),
       type: 'live2d',

@@ -82,6 +82,7 @@ describe('read-only model libraries', () => {
     const candidate = (await live2dLibrary.scan(f.file))[0]!;
     const catalog = f.catalog(),
       id = catalog.link(candidate.reference);
+    expect(candidate.skinId).toBe(id);
     catalog.select({ skinId: id, scale: 1 });
     const skin = catalog.current().skin;
     expect(skin.linked).toBe(true);
@@ -133,6 +134,48 @@ describe('read-only model libraries', () => {
       new ModelLibrary(join(f.root, 'library.json'), [live2dLibrary]).snapshot(),
     ).toMatchObject({ configured: true, roots: [] });
   });
+  it('shares pending scans, reuses empty results and still honors a manual refresh', async () => {
+    const f = fixture();
+    const root = join(f.root, 'models');
+    let discoveries = 0,
+      scans = 0;
+    const library = new ModelLibrary(join(f.root, 'library.json'), [
+      {
+        ...live2dLibrary,
+        async discover() {
+          discoveries++;
+          return [root];
+        },
+        async scan() {
+          scans++;
+          return [];
+        },
+      },
+    ]);
+    const [one, two] = await Promise.all([library.browse(), library.browse()]);
+    expect(one).toEqual(two);
+    expect(scans).toBe(1);
+    expect(discoveries).toBe(1);
+    one.roots.length = 0;
+    expect((await library.browse()).roots).toHaveLength(1);
+    expect(scans).toBe(1);
+    await library.refresh();
+    expect(scans).toBe(2);
+    expect(discoveries).toBe(1);
+    await library.remove({ provider: 'live2d', path: root });
+    expect((await library.browse()).roots).toEqual([]);
+  });
+
+  it('leaves damaged sources in place until the user chooses a new source', async () => {
+    const f = fixture(),
+      file = join(f.root, 'library.json');
+    writeFileSync(file, '{invalid');
+    const library = new ModelLibrary(file, [live2dLibrary]);
+    expect((await library.browse()).issues).toHaveLength(1);
+    expect(readFileSync(file, 'utf8')).toBe('{invalid');
+    expect((await library.add({ provider: 'live2d', path: f.file })).models).toHaveLength(1);
+  });
+
   it('rejects traversal and case-colliding ZIP entries without writing them', () => {
     expect(
       () => new ModelArchive(Buffer.from(zipSync({ '../outside': Buffer.from('no') }))),
