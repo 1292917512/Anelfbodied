@@ -291,6 +291,10 @@ async function start(): Promise<void> {
     if (expected !== undefined && connection.revision !== expected)
       throw new Error('频道配置已更新，请重新确认目标');
   };
+  handle('app:retry-context', (input) => {
+    checkTarget(z.uuid().parse(input));
+    return anelf.retryContext();
+  });
   handle('app:copy-message', (input) => {
     const { id, expectedRevision } = z
       .object({ id: z.string(), expectedRevision: z.string() })

@@ -2534,6 +2534,8 @@ test('channel settings distinguish failure, handshake, synchronization and recov
 
 test('shares only opted-in pet context, follows interaction and clears it when sharing ends', async () => {
   let current = '';
+  let enabled = false;
+  let interrupted = false;
   let posts = 0;
   let deletes = 0;
   const writes: string[] = [];
@@ -2550,6 +2552,10 @@ test('shares only opted-in pet context, follows interaction and clears it when s
       posts++;
       return void res.writeHead(404).end();
     }
+    if (interrupted) {
+      interrupted = false;
+      return void res.writeHead(503).end();
+    }
     if (req.method === 'PUT') {
       let body = '';
       for await (const chunk of req) body += String(chunk);
@@ -2562,7 +2568,7 @@ test('shares only opted-in pet context, follows interaction and clears it when s
     res.end(
       JSON.stringify({
         status: 'ok',
-        enabled: true,
+        enabled,
         scope: 'user_http_api:desktop_pet#companion',
         dynamic_context: current,
         skills: [],
@@ -2587,7 +2593,14 @@ test('shares only opted-in pet context, follows interaction and clears it when s
     await panel.getByLabel('API Token', { exact: true }).fill('test-channel-only');
     await input.check();
     await panel.getByRole('button', { name: '保存并连接' }).click();
+    const retry = panel.getByRole('button', { name: '重试同步' });
+    await expect(retry).toBeVisible();
+    expect(writes).toHaveLength(0);
+    enabled = interrupted = true;
+    await retry.click();
+    await expect(panel.locator('.context-state')).toContainText('正在重试');
     await expect(panel.locator('.context-state')).toHaveText('已同步');
+    await expect(retry).toHaveCount(0);
     await expect
       .poll(read)
       .toMatchObject({ visible: true, activity: 'idle', model: { type: 'png', status: 'ready' } });

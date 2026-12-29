@@ -10,6 +10,7 @@ import { Icon } from '../../../renderer/components/Icon';
 const contextLabels: Record<ContextStatus, string> = {
   syncing: '正在同步',
   synced: '已同步',
+  retrying: '状态同步暂时中断，正在重试',
   disabled: '频道未启用上下文注入',
   unsupported: '当前频道不支持状态同步',
   occupied: '会话已有其他上下文，请使用独立会话',
@@ -227,6 +228,15 @@ export function ConnectionForm({
             {context && (
               <p className="context-state" data-status={context} role="status">
                 {contextLabels[context]}
+                {!['synced', 'syncing', 'retrying'].includes(context) && (
+                  <button
+                    type="button"
+                    title="重新检查当前会话并同步桌宠状态"
+                    onClick={() => run(() => window.embodied.retryContext(baseline.revision))}
+                  >
+                    重试同步
+                  </button>
+                )}
               </p>
             )}
           </div>

@@ -4,7 +4,7 @@ export interface ChatLine {
   text: string;
 }
 export type ContextStatus =
-  'syncing' | 'synced' | 'disabled' | 'unsupported' | 'occupied' | 'unavailable';
+  'syncing' | 'synced' | 'retrying' | 'disabled' | 'unsupported' | 'occupied' | 'unavailable';
 export interface ConnectionState {
   status: 'offline' | 'connecting' | 'syncing' | 'online' | 'reconnecting' | 'error';
   detail: string;

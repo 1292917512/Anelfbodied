@@ -77,6 +77,7 @@ export interface DesktopBridge {
   connect(): Promise<ConnectionOverview>;
   disconnect(): Promise<ConnectionOverview>;
   checkAccess(): Promise<AccessReport>;
+  retryContext(expectedRevision: string): Promise<void>;
   copyMcpConfiguration(): Promise<void>;
   revealMcpToken(): Promise<string>;
   send(text: string, expectedRevision?: string, editId?: string): Promise<boolean>;

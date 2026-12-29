@@ -69,6 +69,8 @@ const snapshot = z.object({
   skills: z.array(z.string()).max(8),
 });
 const unsupported = Symbol('unsupported');
+const temporary = Symbol('temporary');
+const retryDelays = [1500, 5000];
 
 /** The HTTP portal has one replace-only slot per conversation. Keep every operation scoped. */
 export class SessionContext {
@@ -87,6 +89,7 @@ export class SessionContext {
   private written = false;
   private status?: ContextStatus;
   private readAbort?: AbortController;
+  private retries = 0;
 
   constructor(
     private readonly config: ConnectionConfig,
@@ -105,8 +108,14 @@ export class SessionContext {
   resume(): void {
     if (this.closed) return;
     this.online = true;
+    void this.retry();
+  }
+
+  async retry(): Promise<void> {
+    if (this.closed || !this.online) return;
+    this.retries = 0;
     this.setStatus('syncing');
-    void this.flush(true);
+    await this.flush(true);
   }
 
   pause(): void {
@@ -128,6 +137,7 @@ export class SessionContext {
     }
     if (
       !this.online ||
+      this.status === 'retrying' ||
       this.status === 'unsupported' ||
       this.status === 'occupied' ||
       this.status === 'disabled' ||
@@ -159,7 +169,7 @@ export class SessionContext {
     while (this.online && !this.closed && this.dirty) {
       this.dirty = false;
       try {
-        const content = this.prefix + contextSummary(this.source.read(), this.recent);
+        let content = this.prefix + contextSummary(this.source.read(), this.recent);
         const verify = this.verify;
         this.verify = false;
         if (!verify && content === this.last && this.status === 'synced') continue;
@@ -179,8 +189,10 @@ export class SessionContext {
           continue;
         }
         if (this.dirty) {
-          this.verify ||= verify;
-          continue;
+          // Use the latest pose after a slow ownership check. Starting the same
+          // GET again on every interaction would starve writes during long tasks.
+          this.dirty = this.verify = false;
+          content = this.prefix + contextSummary(this.source.read(), this.recent);
         }
         if (current.dynamic_context !== content) {
           this.written = true;
@@ -195,10 +207,19 @@ export class SessionContext {
         }
         this.written = true;
         this.last = content;
+        this.retries = 0;
         this.setStatus('synced');
       } catch (error) {
-        if (this.online && !this.closed)
-          this.setStatus(error === unsupported ? 'unsupported' : 'unavailable');
+        if (!this.online || this.closed || this.readAbort?.signal.aborted) continue;
+        const delay = error === temporary ? retryDelays[this.retries] : undefined;
+        if (delay !== undefined) {
+          this.retries++;
+          clearTimeout(this.timer);
+          this.timer = setTimeout(() => void this.flush(true), delay);
+          this.setStatus('retrying');
+          return;
+        }
+        this.setStatus(error === unsupported ? 'unsupported' : 'unavailable');
       } finally {
         this.readAbort = undefined;
       }
@@ -256,10 +277,14 @@ export class SessionContext {
       },
       body:
         method === 'PUT' ? JSON.stringify({ ...this.target, dynamic_context: content }) : undefined,
+    }).catch((error: unknown) => {
+      if (signal.aborted && signal.reason?.name !== 'TimeoutError') throw error;
+      throw temporary;
     });
     if (!response.ok) {
       await response.body?.cancel();
       if (response.status === 404 || response.status === 405) throw unsupported;
+      if (response.status === 408 || response.status >= 500) throw temporary;
       throw new Error('Channel context not available');
     }
     const data = snapshot.parse(await response.json());

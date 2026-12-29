@@ -460,6 +460,14 @@
   color: var(--warning);
   font-size: 11px;
   line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.context-state button {
+  flex-shrink: 0;
+  color: var(--green);
+  padding: 4px 8px;
 }
 .context-state[data-status='synced'],
 .context-state[data-status='syncing'] {

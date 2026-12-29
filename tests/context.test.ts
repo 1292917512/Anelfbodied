@@ -157,7 +157,7 @@ describe('scoped desktop state', () => {
     expect(requests.every((r) => r.method === 'GET')).toBe(true);
   });
 
-  it('handles a disabled endpoint, server errors and a later reconnect without polling', async () => {
+  it('uses the current target after reconnect and permits an explicit check during retry backoff', async () => {
     const { ctx, requests, mock, statuses } = fixture();
     mock.status = 404;
     ctx.resume();
@@ -171,10 +171,83 @@ describe('scoped desktop state', () => {
     mock.status = 503;
     ctx.resume();
     await ctx.flush();
-    expect(statuses.at(-1)).toBe('unavailable');
+    expect(statuses.at(-1)).toBe('retrying');
     mock.status = 200;
     await ctx.flush(true);
     expect(statuses.at(-1)).toBe('synced');
+  });
+
+  it('recovers the latest interaction across temporary failures and stops retries while paused', async () => {
+    vi.useFakeTimers();
+    const { ctx, remote, mock, requests, statuses } = fixture();
+    mock.status = 503;
+    ctx.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(statuses.at(-1)).toBe('retrying');
+    ctx.update('drag');
+    ctx.update('drop');
+    mock.status = 200;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(requests.map(({ method }) => method)).toEqual(['GET', 'GET', 'PUT']);
+    expect(remote.dynamic_context).toContain('"recent":"drop"');
+    expect(statuses.at(-1)).toBe('synced');
+    mock.status = 502;
+    ctx.update('touch');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(statuses.at(-1)).toBe('retrying');
+    ctx.pause();
+    const count = requests.length;
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(requests).toHaveLength(count);
+  });
+
+  it('bounds background retries and checks ownership again before a manual retry', async () => {
+    vi.useFakeTimers();
+    const { ctx, remote, mock, statuses, requests } = fixture();
+    mock.status = 503;
+    ctx.resume();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(requests).toHaveLength(3);
+    expect(statuses.at(-1)).toBe('unavailable');
+    mock.status = 200;
+    remote.dynamic_context = 'another application';
+    await ctx.retry();
+    expect(statuses.at(-1)).toBe('occupied');
+    expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+    remote.dynamic_context = '';
+    await ctx.retry();
+    expect(statuses.at(-1)).toBe('synced');
+    expect(requests.at(-1)?.method).toBe('PUT');
+  });
+
+  it.each([401, 403, 404, 422, 429])(
+    'avoids automatic retries for a permanent or rate limited HTTP %i',
+    async (status) => {
+      vi.useFakeTimers();
+      const { ctx, mock, requests } = fixture();
+      mock.status = status;
+      ctx.resume();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(requests).toHaveLength(1);
+      mock.status = 200;
+      await ctx.retry();
+      expect(requests.at(-1)?.method).toBe('PUT');
+    },
+  );
+
+  it('uses a single slow read when another interaction comes in before the write', async () => {
+    const { ctx, remote, mock, requests } = fixture();
+    const blocked = gate();
+    mock.wait = async (request) => {
+      if (request.method === 'GET') await blocked.promise;
+    };
+    ctx.resume();
+    ctx.update('touch');
+    const pending = ctx.flush(true);
+    blocked.resolve();
+    await pending;
+    expect(requests.map(({ method }) => method)).toEqual(['GET', 'PUT']);
+    expect(remote.dynamic_context).toContain('"recent":"touch"');
   });
 
   it('merges rapid actions, retires old interactions and only publishes changed state', async () => {

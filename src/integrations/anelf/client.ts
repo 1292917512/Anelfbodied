@@ -79,6 +79,11 @@ export class AnelfClient extends EventEmitter {
   updateContext(interaction?: Interaction): void {
     this.context?.update(interaction);
   }
+  async retryContext(): Promise<void> {
+    if (!this.context || this.state.status !== 'online')
+      throw new Error('请先连接已启用状态同步的频道');
+    await this.context.retry();
+  }
   /** The transcript is durable for the session. Its temporary reading time never blocks new work. */
   async dismissReply(id?: string): Promise<void> {
     const bubble = this.bubble;
