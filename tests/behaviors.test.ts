@@ -127,6 +127,20 @@ describe('behavior extension and preferences', () => {
       vi.useRealTimers();
     }
   });
+  it('keeps the menu clear of an active agent question on either side of the pet', () => {
+    const viewport = { width: 1280, height: 720 };
+    const body = { x: 390, y: 10, width: 500, height: 700 };
+    for (const x of [107, 902]) {
+      const bubble = { x, y: 14, width: 270, height: 338 };
+      const wheel = wheelPosition(viewport, body, bubble);
+      expect(
+        wheel.x + wheelSize <= x ||
+          wheel.x >= x + bubble.width ||
+          wheel.y + wheelSize <= bubble.y ||
+          wheel.y >= bubble.y + bubble.height,
+      ).toBe(true);
+    }
+  });
   it('keeps a fixed-size wheel reachable at every edge and model size', () => {
     for (const viewport of [
       { width: 360, height: 460 },

@@ -1,19 +1,11 @@
 import { z } from 'zod';
+import { validChannelAddress } from './address';
 
 export const connectionSchema = z.object({
   baseUrl: z
     .string()
-    .url()
-    .refine((value) => {
-      const url = new URL(value);
-      return (
-        ['http:', 'https:'].includes(url.protocol) &&
-        !url.username &&
-        !url.password &&
-        !url.search &&
-        !url.hash
-      );
-    }, 'Use an HTTP(S) base URL without credentials or query')
+    .trim()
+    .refine(validChannelAddress, '请使用完整的 HTTP(S) 频道地址，去掉凭据、查询参数和片段')
     .transform((value) => new URL(value).href.replace(/\/$/, '')),
   token: z.string().max(4096).default(''),
   userId: z

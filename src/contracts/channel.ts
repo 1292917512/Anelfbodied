@@ -10,4 +10,5 @@ export interface ConnectionState {
   draft: string;
   session: string;
   busy: boolean;
+  turnError?: string;
 }

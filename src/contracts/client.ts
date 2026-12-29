@@ -3,6 +3,7 @@ import type { HitRegion } from '../shared/hit-region';
 import type { PresentationOrder } from '../protocol/presentation';
 import type { ConnectionState } from './channel';
 import type {
+  AccessReport,
   SettingsView,
   ConfigureConnection,
   ConnectionOverview,
@@ -41,8 +42,9 @@ export interface Snapshot {
 export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
 export interface CompanionState extends Pick<
   ConnectionState,
-  'status' | 'detail' | 'draft' | 'busy'
+  'status' | 'detail' | 'draft' | 'busy' | 'turnError'
 > {
+  replyPreview?: string;
   active: boolean;
   appearance?: { skin: Skin; scale: number; revision: string };
 }
@@ -51,9 +53,10 @@ export interface DesktopBridge {
   configure(config: ConfigureConnection): Promise<ConnectionOverview>;
   connect(): Promise<ConnectionOverview>;
   disconnect(): Promise<ConnectionOverview>;
+  checkAccess(): Promise<AccessReport>;
   copyMcpConfiguration(): Promise<void>;
   send(text: string): Promise<void>;
-  sendGuide(): Promise<void>;
+  sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;
   stop(): Promise<void>;
   showPanel(view?: PanelView): void;
   hidePanel(): void;

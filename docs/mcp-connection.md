@@ -9,10 +9,24 @@
 | 工具                       | 用途                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------- |
 | `pet_connection_state`     | 读取已保存配置、修订标识、更新中状态及实际连接状态。仅返回 `hasToken`，不返回 Token。   |
+| `pet_connection_check`     | 无参数。显式检查当前频道、技能关联和本机工具，返回 `skillName`、`status` 和 `message`。 |
 | `pet_configure_connection` | 局部修改频道配置，默认保存并连接。省略的配置字段保持原值。                              |
 | `pet_connection_control`   | `connect` 连接已保存配置；`disconnect` 断开或取消连接；`stop` 请求 Anelf 停止当前会话。 |
 
-配置示例：
+### 核对桌宠接入
+
+先查看 `pet_connection_state` 的 `effectiveSkill`、`connection.status` 和 `revision`。只有用户需要排查接入时再调 `pet_connection_check`。检查使用 HTTP API 会话的身份、权限和审批规则，最多等待 15 秒。它读取一次技能，按关联服务分组发现工具，最多调用一次桌宠能力查询。返回值不含技能正文、工具原始响应或频道凭据。无需每轮聊天重复检查。
+
+| 状态                                                           | 下一步                                                                                          |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `ready`                                                        | 本机模型版本已匹配且当前会话已激活工具组。按 `tools` 中的实际工具名调用，确认动作完成要看回执。 |
+| `inactive`                                                     | 已匹配本机。查看 `activation`，按需激活 `mcp:<server>`，对 `deactivated` 先确认用户意愿。       |
+| `offline` / `unsupported` / `denied` / `unconfirmed`           | 检查频道连接、SDK 可用性与审批。不能据此判断技能缺失。                                          |
+| `missing` / `archived` / `unbound`                             | 核对技能名、安装来源、归档状态或已有的 MCP 关联。绑定需提交保留原有关联的完整列表。             |
+| `unconfigured` / `disabled` / `disconnected` / `tools_missing` | 核对服务配置、启用状态、连接和四个动作工具。                                                    |
+| `ambiguous` / `wrong_instance` / `model_unavailable`           | 多个候选时先核对目标。版本不一致或模型未就绪时确认端口和当前外观，待加载完成后重新检查。        |
+
+### 保存连接
 
 ```json
 {

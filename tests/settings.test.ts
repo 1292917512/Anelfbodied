@@ -3,8 +3,28 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Settings } from '../src/integrations/anelf/settings';
+import { connectionSchema } from '../src/integrations/anelf/schema';
 
 describe('connection settings', () => {
+  it('validates incomplete addresses without throwing and preserves proxy base paths', () => {
+    for (const baseUrl of [
+      '',
+      '127.0.0.1:8091',
+      'http://',
+      'http:example.org',
+      'http://bad:99999',
+      'https://u:p@example.com',
+      'ftp://example.org',
+      'https://example.org/?token=x',
+      'http://example.org/#',
+    ]) {
+      expect(connectionSchema.safeParse({ baseUrl }).success).toBe(false);
+    }
+    expect(connectionSchema.parse({ baseUrl: ' https://example.org/api-proxy/ ' }).baseUrl).toBe(
+      'https://example.org/api-proxy',
+    );
+  });
+
   it('loads old settings without a skill and persists or clears a selected skill', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'embodied-settings-')), 'settings.json');
     const original = JSON.stringify({

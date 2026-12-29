@@ -14,10 +14,18 @@ export const anelfMcp =
       'pet_connection_state',
       {
         description:
-          'Read the saved Anelf HTTP/HTTPS channel settings and live connection status. Credentials are never returned. Read revision before editing to detect concurrent changes.',
+          'Read the saved Anelf channel, effectiveSkill (including the default), connection status and settings revision. An online channel alone does not confirm a working skill or MCP binding. Use pet_connection_check only for explicit diagnostics. Credentials are never returned.',
         annotations: { readOnlyHint: true },
       },
       async () => result(connection.snapshot()),
+    );
+    server.registerTool(
+      'pet_connection_check',
+      {
+        description:
+          'On explicit request, check the selected Anelf skill and its linked MCP tools in the configured session. Calls get_skill (counts one skill read) and, for one matching binding, pet_capabilities through the Anelf SDK. May require approval. No chat, setup changes or actions. Only ready confirms an active group and matching local model. For inactive, respect deactivated groups; otherwise activate mcp:<server> as needed. Use the returned tool names, including any server prefix.',
+      },
+      async (extra) => result(await connection.check(extra.signal)),
     );
     server.registerTool(
       'pet_configure_connection',

@@ -6,12 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConnectionService } from '../src/integrations/anelf/connection';
 import { Settings } from '../src/integrations/anelf/settings';
 import type { ConnectionState } from '../src/contracts/channel';
+import type { AccessReport } from '../src/integrations/anelf/contracts';
 
 class Channel extends EventEmitter {
   status: ConnectionState['status'] = 'offline';
   next: ConnectionState['status'] = 'online';
   busy = false;
   connections = 0;
+  async checkAccess(): Promise<AccessReport> {
+    return { status: 'unbound', skillName: 'my-skill', message: '请绑定 MCP 服务。' };
+  }
   snapshot(): ConnectionState {
     return {
       status: this.status,
@@ -54,6 +58,19 @@ function fixture() {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('reports the effective skill offline and checks only the saved channel when online', async () => {
+    const { service } = fixture();
+    expect(service.snapshot().effectiveSkill).toBe('anelfbodied-control');
+    expect(await service.check()).toMatchObject({
+      status: 'offline',
+      skillName: 'anelfbodied-control',
+    });
+    await service.configure({ skillName: 'my-skill' });
+    expect(service.snapshot().effectiveSkill).toBe('my-skill');
+    expect(await service.check()).toMatchObject({ status: 'unbound', skillName: 'my-skill' });
+    await expect(service.check(AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('keeps configuration pending while history synchronizes and returns the final failure', async () => {
     const f = fixture();
     f.channel.next = 'syncing';

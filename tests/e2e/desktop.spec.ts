@@ -15,7 +15,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { PROTOCOL } from '../../src/protocol/schema';
-import type { ConnectionOverview } from '../../src/integrations/anelf/contracts';
+import type { AccessReport, ConnectionOverview } from '../../src/integrations/anelf/contracts';
 import type { ModelCapabilities } from '../../src/protocol/model';
 import type { HitRegion } from '../../src/shared/hit-region';
 import { regionBounds } from '../../src/shared/hit-region';
@@ -1672,12 +1672,241 @@ test('channel settings distinguish failure, handshake, synchronization and recov
   }
 });
 
+test('checks the active Anelf skill through the SDK and real local MCP without setup or chat', async () => {
+  const client = await connectMcp();
+  const calls: string[] = [];
+  const payloads: string[] = [];
+  let active = false;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': connected\n\n');
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/sessions/history') {
+      res.end(JSON.stringify({ messages: [] }));
+      return;
+    }
+    calls.push(url.pathname + url.search);
+    if (url.pathname === '/api/sdk/tools') {
+      const names =
+        url.searchParams.get('group') === 'skills'
+          ? ['get_skill']
+          : (await client.listTools()).tools.map((item) => item.name);
+      res.end(
+        JSON.stringify({ status: 'ok', tools: names.map((name) => ({ function: { name } })) }),
+      );
+      return;
+    }
+    let raw = '';
+    for await (const chunk of req) raw += String(chunk);
+    payloads.push(raw);
+    const body = JSON.parse(raw);
+    const name = 'Desktop';
+    const result =
+      url.pathname === '/api/sdk/tools/get_skill'
+        ? {
+            name: body.arguments.name,
+            ok: true,
+            state: 'active',
+            content: 'PRIVATE SKILL BODY',
+            mcp_servers: [name],
+            mcp_status: [
+              {
+                name,
+                configured: true,
+                enabled: true,
+                connected: true,
+                activation: active ? 'active' : 'sleeping',
+              },
+            ],
+          }
+        : url.pathname === '/api/sdk/tools/pet_capabilities'
+          ? (await client.callTool({ name: 'pet_capabilities', arguments: {} })).structuredContent
+          : { error: 'unexpected action' };
+    res.end(JSON.stringify({ status: 'ok', result, request_id: body.request_id }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test port');
+  try {
+    await openSettings();
+    const input = panel.getByLabel('频道地址');
+    await input.fill('127.0.0.1:8091');
+    await panel.getByRole('button', { name: '保存并连接' }).click();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(panel.getByRole('alert')).toContainText('完整的频道地址');
+    await input.fill('http://127.0.0.1:' + address.port);
+    await panel.getByRole('button', { name: '保存并连接' }).click();
+    const inspect = panel.getByRole('button', { name: '检查接入' });
+    await expect(inspect).toBeEnabled();
+    expect(calls).toEqual([]);
+    await inspect.click();
+    const result = panel.locator('.access-result');
+    await expect(result).toHaveAttribute('data-status', 'inactive');
+    await expect(result).toContainText('activate_tool_group');
+    active = true;
+    await inspect.click();
+    await expect(result).toHaveAttribute('data-status', 'ready');
+    await expect(result).toContainText('本机模型');
+    await panel.screenshot({ path: 'test-results/channel-verified.png' });
+    const report = await client.callTool({ name: 'pet_connection_check', arguments: {} });
+    expect(report.structuredContent).toMatchObject({
+      status: 'ready',
+      server: 'Desktop',
+      tools: { pet_execute: 'pet_execute' },
+    });
+    expect(JSON.stringify(report)).not.toContain('PRIVATE SKILL BODY');
+    const { tools } = report.structuredContent as AccessReport;
+    if (!tools) throw new Error('Missing discovered tool names');
+    const capabilities = await client.callTool({ name: tools.pet_capabilities, arguments: {} });
+    const { batchTemplate: template } = capabilities.structuredContent as {
+      batchTemplate: { id: string };
+    };
+    const option = '资料/' + 'A'.repeat(86);
+    const batch = {
+      ...template,
+      commands: [{ action: 'ask', question: '请选择下一项', options: [option, '稍后再看'] }],
+    };
+    const answer = client.callTool({ name: tools.pet_execute, arguments: batch });
+    const choice = pet.getByRole('button', { name: option });
+    await expect(choice).toBeVisible();
+    expect(
+      await pet.locator('.pet-bubble').evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await choice.click();
+    expect((await answer).structuredContent).toMatchObject({
+      id: template.id,
+      status: 'completed',
+      results: [{ outcome: 'completed', answer: option }],
+    });
+    const state = await client.callTool({ name: tools.pet_state, arguments: { id: template.id } });
+    expect(state.structuredContent).toMatchObject({
+      receipts: [{ id: template.id, status: 'completed' }],
+    });
+    expect(payloads.join('')).not.toContain(connection.token);
+    expect(calls).toEqual(
+      Array(3)
+        .fill([
+          '/api/sdk/tools?group=skills',
+          '/api/sdk/tools/get_skill',
+          '/api/sdk/tools?group=mcp%3ADesktop',
+          '/api/sdk/tools/pet_capabilities',
+        ])
+        .flat(),
+    );
+    await input.fill('https://changed.example');
+    await expect(inspect).toBeDisabled();
+    await expect(result).not.toBeVisible();
+  } finally {
+    await client.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('message streams follow new text, keep a manual reading position and show a failed turn', async () => {
+  let messageStream: ServerResponse | undefined;
+  let sessionStream: ServerResponse | undefined;
+  let subscribedId: string | null = null;
+  const delivered: boolean[] = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      const id = url.searchParams.get('message_id');
+      if (id) {
+        subscribedId = id;
+        messageStream = res;
+        res.setHeader('X-Anelf-Stream-Scope', 'message');
+      } else sessionStream = res;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': connected\n\n');
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/sessions/history') {
+      const messages = Array.from({ length: 50 }, (_, id) => ({
+        id,
+        role: 'assistant',
+        content: '历史记录 ' + id,
+      }));
+      res.end(JSON.stringify({ messages }));
+    } else if (url.pathname === '/api/chat') {
+      let raw = '';
+      for await (const chunk of req) raw += String(chunk);
+      delivered.push(Boolean(subscribedId) && subscribedId === JSON.parse(raw).message_id);
+      res.end(JSON.stringify({ status: 'accepted' }));
+    } else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test port');
+  const frame = (data: object) => messageStream!.write('data: ' + JSON.stringify(data) + '\n\n');
+  const draft = pet.locator('.bubble-text.draft');
+  const atEnd = (node: Element) => node.scrollHeight - node.scrollTop - node.clientHeight < 2;
+  const toTop = async (node: Element) => {
+    node.scrollTop = 0;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  };
+  try {
+    await openSettings();
+    await panel.evaluate(
+      (baseUrl) => window.embodied.configure({ baseUrl }),
+      'http://127.0.0.1:' + address.port,
+    );
+    await panel.getByRole('button', { name: '对话记录', exact: true }).click();
+    const history = panel.locator('.detail-scroll');
+    await expect.poll(() => history.evaluate(atEnd)).toBe(true);
+    await history.evaluate(toTop);
+    await pet.evaluate(() => window.embodied.send('第一个问题'));
+    await expect(panel.locator('.history-view')).toContainText('第一个问题');
+    expect(await history.evaluate((node) => node.scrollTop)).toBeLessThan(2);
+    sessionStream!.write('data: {"type":"turn_end","reason":"failed"}\n\n');
+    const text = '请核对桌宠位置和选项。\n'.repeat(30);
+    frame({ type: 'delta', delta: text });
+    await expect(draft).toBeVisible();
+    await expect.poll(() => draft.evaluate(atEnd)).toBe(true);
+    await draft.evaluate(toTop);
+    frame({ type: 'delta', delta: '新增的一行' });
+    await expect(draft).toContainText('新增的一行');
+    expect(await draft.evaluate((node) => node.scrollTop)).toBeLessThan(2);
+    frame({ type: 'turn_end', reason: 'failed' });
+    await expect(pet.getByRole('alert')).toContainText('失败');
+    await panel.getByRole('button', { name: '收起浮层' }).click();
+    await pet.evaluate(() => window.embodied.send('第二个问题'));
+    await expect(pet.getByRole('alert')).not.toBeVisible();
+    frame({ type: 'delta', delta: text });
+    await expect(draft).toBeVisible();
+    await expect.poll(() => draft.evaluate(atEnd)).toBe(true);
+    frame({ type: 'reply', content: text });
+    frame({ type: 'turn_end', reason: 'completed' });
+    const final = pet.locator('.bubble-text:not(.draft)');
+    await expect(final).toBeVisible();
+    await expect.poll(() => final.evaluate(atEnd)).toBe(true);
+    await pet.getByRole('button', { name: '查看对话记录' }).click();
+    await expect(panel.locator('.history-view')).toContainText('第二个问题');
+    await expect.poll(() => history.evaluate(atEnd)).toBe(true);
+    expect(delivered).toEqual([true, true]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('channel preserves speech and sends setup with the live MCP configuration only on demand', async () => {
   let stream: ServerResponse | undefined;
   const received: Record<string, unknown>[] = [];
   const server = createServer(async (req, res) => {
     const path = new URL(req.url!, 'http://localhost').pathname;
     if (path === '/api/chat/stream') {
+      if (new URL(req.url!, 'http://localhost').searchParams.has('message_id')) {
+        res.writeHead(422).end();
+        return;
+      }
       stream = res;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write(': connected\n\n');
@@ -1739,7 +1968,12 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     await expect(panel.locator('.guide-preview')).not.toBeVisible();
     await guideDetails.click();
     await expect(panel.locator('.guide-preview')).toContainText(`${connection.url}/mcp`);
-    await expect(panel.locator('.guide-preview')).toContainText(`Bearer ${connection.token}`);
+    await expect(panel.locator('.guide-preview')).not.toContainText(connection.token);
+    const optIn = panel.getByLabel('仅本次安装附带桌宠控制 Token');
+    await expect(optIn).not.toBeChecked();
+    await optIn.check();
+    await expect(panel.getByRole('alert')).toContainText('会话记录');
+    await expect(panel.locator('.guide-preview')).not.toContainText(connection.token);
     await guideDetails.click();
     await setup.click();
     await expect.poll(() => received.length).toBe(2);
@@ -1751,6 +1985,7 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     expect(String(received[1]?.message)).toContain('才回复“安装完成”');
     expect(String(received[1]?.message)).toContain('回复“安装未完成”');
     await expect(setup).toBeDisabled();
+    await expect(optIn).not.toBeChecked();
     await expect(guideDetails).toContainText('等待结果');
     await panel.screenshot({ path: 'test-results/channel-guide.png' });
     const result = '安装完成：anelfbodied-control 已就绪，MCP 已绑定并连接。';
@@ -1760,6 +1995,7 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     await guideDetails.click();
     await expect(panel.locator('.guide-reply')).toHaveText(result);
     await panel.getByRole('button', { name: '对话记录', exact: true }).click();
+    await expect(panel.locator('.history-view')).not.toContainText(connection.token);
     await panel.getByRole('button', { name: '连接设置', exact: true }).click();
     await expect(guideDetails).toContainText('收到回复');
     await guideDetails.click();
@@ -1767,6 +2003,8 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     await expect(setup).toBeEnabled();
     await setup.click();
     await expect.poll(() => received.length).toBe(3);
+    expect(String(received[2]?.message)).not.toContain(connection.token);
+    expect(String(received[2]?.message)).not.toContain('Bearer');
     await expect(panel.locator('.guide-reply')).not.toBeVisible();
     for (const frame of [
       { type: 'reply', content: '安装未完成：MCP 地址不可达。' },

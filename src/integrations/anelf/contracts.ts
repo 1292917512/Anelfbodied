@@ -20,14 +20,40 @@ export const configureConnectionSchema = z
 export type ConfigureConnection = z.input<typeof configureConnectionSchema>;
 export const connectionActionSchema = z.enum(['connect', 'disconnect', 'stop']);
 export type ConnectionAction = z.infer<typeof connectionActionSchema>;
+export interface AccessReport {
+  skillName: string;
+  status:
+    | 'offline'
+    | 'unsupported'
+    | 'denied'
+    | 'unconfirmed'
+    | 'missing'
+    | 'archived'
+    | 'unbound'
+    | 'unconfigured'
+    | 'disabled'
+    | 'disconnected'
+    | 'ambiguous'
+    | 'tools_missing'
+    | 'wrong_instance'
+    | 'model_unavailable'
+    | 'inactive'
+    | 'ready';
+  message: string;
+  server?: string;
+  activation?: 'active' | 'sleeping' | 'deactivated' | 'unavailable' | 'on_demand';
+  tools?: Record<'pet_capabilities' | 'pet_execute' | 'pet_state' | 'pet_cancel', string>;
+}
 export interface ConnectionOverview {
   settings: SettingsView;
+  effectiveSkill: string;
   revision: string;
   updating: boolean;
   connection: Pick<ConnectionState, 'status' | 'detail' | 'busy'>;
 }
 export interface ConnectionControl {
   snapshot(): ConnectionOverview;
+  check(signal?: AbortSignal): Promise<AccessReport>;
   configure(input: ConfigureConnection, signal?: AbortSignal): Promise<ConnectionOverview>;
   control(action: ConnectionAction, signal?: AbortSignal): Promise<ConnectionOverview>;
 }

@@ -4,7 +4,9 @@
 
 ## 读取与修改
 
-先调用 `pet_connection_state`。结果包含 `settings`、`revision`、`updating` 和 `connection`，只返回 `hasToken`，不返回保存的频道 Token。
+先调用 `pet_connection_state`。结果包含 `settings`、`effectiveSkill`、`revision`、`updating` 和 `connection`，凭据信息只返回 `hasToken`。以 `effectiveSkill` 确认实际选择的技能。
+
+按用户要求检查接入时，调用 `pet_connection_check`。状态为 `ready` 时，使用返回的 `tools` 中的真实工具名。状态为 `inactive` 时按需唤醒 `mcp:<server>`，若 `activation` 为 `deactivated` 先确认用户意愿。遇到 `wrong_instance` 或 `ambiguous` 时先核对目标。其余情况按 `message` 提示处理。检查会计一次技能读取，普通对话不必调用。
 
 调用 `pet_configure_connection` 局部更新配置；下例中的地址和凭据须换成用户提供的真实频道配置：
 

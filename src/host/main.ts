@@ -219,26 +219,24 @@ async function start(): Promise<void> {
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
   });
+  const companion = () => ({
+    ...anelf.live(),
+    appearance: { ...currentAppearance(), revision: controller.models.snapshot()!.revision },
+    active: controller.active,
+  });
+  const publishCompanion = () => {
+    if (!quitting && !pet.isDestroyed()) petContents.send('pet:state', companion());
+  };
   const publish = () => {
     if (quitting) return;
-    const state = snapshot();
-    if (!panel.isDestroyed()) panelContents.send('app:state', state);
-    if (!pet.isDestroyed()) petContents.send('pet:state', companion(state));
+    if (!panel.isDestroyed() && panel.isVisible()) panelContents.send('app:state', snapshot());
+    publishCompanion();
   };
-  const companion = (state: Snapshot) => {
-    const { status, detail, draft, busy } = state.connection;
-    return {
-      status,
-      detail,
-      draft,
-      busy,
-      appearance: { ...currentAppearance(), revision: controller.models.snapshot()!.revision },
-      active: state.receipts.some((receipt) => ['accepted', 'running'].includes(receipt.status)),
-    };
-  };
+  panel.on('show', publish);
   controller.on('receipt', publish);
   pet.on('resize', publish);
   anelf.on('state', publish);
+  anelf.on('draft', publishCompanion);
   connection.on('state', publish);
   updater.on('state', publish);
   controller.models.on('change', publish);
@@ -277,18 +275,31 @@ async function start(): Promise<void> {
   handle('app:configure', (input) => connection.configure(input));
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
+  handle('app:check-access', () => connection.check());
   handle('app:copy-mcp', () =>
     clipboard.writeText(
       JSON.stringify(mcpConfiguration({ url: local.url, token: apiToken }), null, 2),
     ),
   );
-  handle('app:send', (input) => anelf.send(z.string().max(16000).parse(input)), true);
-  handle('app:send-guide', () => {
+  handle(
+    'app:send',
+    (input) => {
+      if (connection.updating) throw new Error('请等待连接配置完成');
+      return anelf.send(z.string().max(16000).parse(input));
+    },
+    true,
+  );
+  handle('app:send-guide', (input) => {
     if (connection.updating) throw new Error('请等待连接配置完成');
-    return anelf.sendGuide({ url: local.url, token: apiToken });
+    const { includeToken, expectedRevision } = z
+      .object({ includeToken: z.boolean(), expectedRevision: z.string() })
+      .strict()
+      .parse(input);
+    if (connection.revision !== expectedRevision) throw new Error('频道配置已更新，请重新确认目标');
+    return anelf.sendGuide({ url: local.url, token: includeToken ? apiToken : '' });
   });
   handle('app:stop', stop, true);
-  handle('pet:snapshot', () => companion(snapshot()), true);
+  handle('pet:snapshot', companion, true);
   registerAppearance(handle, {
     panel,
     skins,

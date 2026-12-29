@@ -7,17 +7,37 @@ import { connectionSchema, type ConnectionConfig } from './schema';
 import type { ConnectionState } from '../../contracts/channel';
 import { consumeSse } from './sse';
 import { checkStreamResponse, connectionFailure, ConnectionFailure } from './connection-error';
-import { channelGuide } from './guide';
+import { channelGuide, guideForDisplay } from './guide';
 import { resolveSkillName } from './skill';
+import { historyCursor, historyLimit, mergeHistory, type HistoryRow } from './history';
+import { checkAnelfAccess } from './access';
+import type { AccessReport } from './contracts';
 import type { LocalControlConnection } from '../../shared/mcp-configuration';
+
+interface Turn {
+  id: string;
+  runId?: string;
+  scope: 'opening' | 'message' | 'session';
+  abort: AbortController;
+  submission?: Promise<Record<string, unknown>>;
+  gap?: boolean;
+  lost?: boolean;
+}
+
+function replyPreview(text: string): string {
+  return text.length > 4000 ? '…' + text.slice(-3999) : text;
+}
 
 /** Exchanges speech over HTTP/SSE and displays live replies as local bubbles. */
 export class AnelfClient extends EventEmitter {
   private config?: ConnectionConfig;
   private abort?: AbortController;
   private loop?: Promise<void>;
+  private checking = false;
   private generation = 0;
-  private turn = '';
+  private turn?: Turn;
+  private messageStreams?: boolean;
+  private refreshing?: AbortController;
   private stopped = false;
   private state: ConnectionState = {
     status: 'offline',
@@ -36,6 +56,34 @@ export class AnelfClient extends EventEmitter {
   snapshot(): ConnectionState {
     return structuredClone(this.state);
   }
+  live() {
+    const { status, detail, draft, busy, turnError } = this.state;
+    const latest = this.state.messages.at(-1);
+    return {
+      status,
+      detail,
+      draft,
+      busy,
+      turnError,
+      replyPreview: latest?.id.startsWith('reply-') ? replyPreview(latest.text) : undefined,
+    };
+  }
+  async checkAccess(signal?: AbortSignal): Promise<AccessReport> {
+    if (this.checking) throw new Error('正在检查接入，请稍候');
+    if (!this.config || !this.abort || this.state.status !== 'online')
+      throw new Error('请先连接 Anelf 频道');
+    this.checking = true;
+    try {
+      return await checkAnelfAccess(
+        this.config,
+        this.fetcher,
+        () => this.controller.capabilities().model,
+        signal ? AbortSignal.any([this.abort.signal, signal]) : this.abort.signal,
+      );
+    } finally {
+      this.checking = false;
+    }
+  }
   private notify(): void {
     this.emit('state', this.snapshot());
   }
@@ -51,7 +99,7 @@ export class AnelfClient extends EventEmitter {
     signal?.throwIfAborted();
     this.config = config;
     this.stopped = false;
-    this.turn = '';
+    this.messageStreams = undefined;
     this.state = {
       ...this.state,
       messages: [],
@@ -67,11 +115,14 @@ export class AnelfClient extends EventEmitter {
   }
   async disconnect(): Promise<void> {
     this.generation++;
+    this.finishTurn();
+    this.refreshing?.abort();
     this.abort?.abort();
     await this.loop;
     await this.controller.cancel(this.owner(), { session: this.state.session });
     this.state.status = 'offline';
     this.state.detail = '';
+    delete this.state.turnError;
     this.state.busy = false;
     this.state.draft = '';
     this.notify();
@@ -83,62 +134,143 @@ export class AnelfClient extends EventEmitter {
     return this.sendMessage(channelGuide(this.config?.skillName, local), {});
   }
   private async sendMessage(text: string, selection: { skills?: string[] }): Promise<void> {
-    if (this.state.status !== 'online' || this.state.busy)
+    if (this.state.status !== 'online' || this.state.busy || this.abort?.signal.aborted)
       throw new Error('请等待连接或当前回复结束');
     if (!text.trim() || text.length > 16000) throw new Error('消息不能为空，最多 16000 字');
     this.state.session = randomUUID();
-    this.stopped = false;
-    this.turn = '';
-    const id = randomUUID();
+    const turn: Turn = { id: randomUUID(), scope: 'opening', abort: new AbortController() };
+    this.turn = turn;
     const generation = this.generation;
+    if (this.state.turnError || this.stopped) this.state.detail = '';
+    delete this.state.turnError;
+    this.stopped = false;
     this.state.busy = true;
     this.state.draft = '';
-    this.addLine(id, 'user', text);
+    this.notify();
     try {
-      const response = await this.post('/api/chat', {
+      await this.subscribeTurn(turn, generation);
+    } catch {
+      if (this.turn !== turn) return;
+      this.finishTurn('无法订阅本轮回复，消息尚未发送，请检查频道连接。');
+      this.notify();
+      throw new Error(this.state.detail);
+    }
+    if (this.turn !== turn || generation !== this.generation) return;
+    if (this.state.status !== 'online') {
+      this.finishTurn('连接已变化，消息尚未发送。');
+      this.notify();
+      throw new Error(this.state.detail);
+    }
+    this.addLine(turn.id, 'user', guideForDisplay(text));
+    try {
+      turn.submission = this.post('/api/chat', {
         ...this.target(),
         ...selection,
         message: text,
-        request_id: id,
-        message_id: id,
+        request_id: turn.id,
+        message_id: turn.id,
         async_mode: true,
       });
-      if (generation !== this.generation) return;
-      if (!['accepted', 'ok', 'duplicate'].includes(String(response.status)))
-        throw new Error('消息未被受理');
+      const response = await turn.submission;
+      if (this.turn !== turn) return;
+      if (['accepted', 'ok', 'duplicate'].includes(String(response.status))) return;
     } catch {
-      if (generation !== this.generation) return;
-      this.state.detail = '发送结果未确认，请核对历史后再发送；不会自动重发';
+      if (this.turn !== turn) return;
+      this.state.detail = '发送结果未确认，请先核对历史。不会自动重发。';
       this.stopped = true;
       this.notify();
       throw new Error(this.state.detail);
     }
+    this.finishTurn('Anelf 未受理本轮消息，请检查频道设置。');
+    this.notify();
+    throw new Error(this.state.detail);
+  }
+  private finishTurn(detail = ''): void {
+    this.turn?.abort.abort();
+    this.turn = undefined;
+    this.state.busy = false;
+    this.state.draft = '';
+    this.state.detail = detail;
+  }
+  /** Keep the session stream for passive replies. Only a confirmed subscription owns this turn. */
+  private async subscribeTurn(turn: Turn, generation: number): Promise<void> {
+    if (this.messageStreams === false) {
+      turn.scope = 'session';
+      return;
+    }
+    const signal = turn.abort.signal;
+    const response = await this.openStream(signal, turn.id);
+    if (signal.aborted || this.turn !== turn) {
+      await response.body?.cancel();
+      return;
+    }
+    if (response.headers.get('X-Anelf-Stream-Scope') !== 'message') {
+      await response.body?.cancel();
+      if (this.messageStreams) throw new Error('Missing message stream confirmation');
+      this.messageStreams = false;
+      turn.scope = 'session';
+      return;
+    }
+    this.messageStreams = true;
+    turn.scope = 'message';
+    const lost = () => {
+      if (this.turn !== turn || signal.aborted) return;
+      this.stopped = true;
+      turn.lost = true;
+      this.state.draft = '';
+      const warning = '本轮订阅已中断，执行结果未确认，请核对对话记录。';
+      if (turn.runId) this.state.detail = warning;
+      else this.finishTurn(warning);
+      this.state.turnError = warning;
+      this.notify();
+      this.reconcileHistory(generation);
+    };
+    void consumeSse(response, signal, (data) => this.frame(data, generation, turn)).then(
+      lost,
+      lost,
+    );
   }
   async stop(signal?: AbortSignal): Promise<void> {
     const session = this.state.session;
+    const turn = this.turn;
     this.stopped = true;
     this.state.session = randomUUID();
+    if (turn && !turn.submission) {
+      this.finishTurn('已取消发送');
+      this.notify();
+    }
     await this.controller.cancel(this.owner(), { session });
-    if (!this.config || !this.state.busy) return;
+    if (!turn || this.turn !== turn) return;
     this.state.detail = '本地动作已停止，等待 Anelf 收束';
     this.notify();
+    // A queued message is not stoppable until the server has accepted its POST.
+    await turn.submission?.catch(() => {});
+    if (this.turn !== turn) return;
     const result = await this.post(
       '/api/sessions/control',
       {
         ...this.target(),
         action: 'stop',
-        ...(this.turn ? { run_id: this.turn } : {}),
+        ...(turn.runId
+          ? { run_id: turn.runId }
+          : turn.scope === 'message'
+            ? { message_id: turn.id }
+            : {}),
       },
       signal,
     );
+    if (this.turn !== turn) return;
     if (result.status === 'idle') {
-      this.state.busy = false;
-      this.state.detail = '已停止';
+      this.finishTurn('已停止');
+      delete this.state.turnError;
+      this.notify();
+    } else if (result.status === 'pending') {
+      this.state.detail = 'Anelf 已接收停止请求，等待本轮结束';
       this.notify();
     } else if (result.status !== 'ok') throw new Error('Anelf 未确认停止，请重试');
   }
-  private target(): object {
-    return { user_id: this.config?.userId, session_id: this.config?.sessionId };
+  private target() {
+    return { user_id: this.config?.userId ?? '', session_id: this.config?.sessionId ?? '' };
   }
   private skillSelection(): { skills: string[] } {
     return { skills: [resolveSkillName(this.config?.skillName)] };
@@ -157,6 +289,7 @@ export class AnelfClient extends EventEmitter {
   ): Promise<Record<string, unknown>> {
     const response = await this.fetcher(this.endpoint(path), {
       method: 'POST',
+      redirect: 'error',
       headers: { ...this.headers(), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.any([
@@ -165,37 +298,80 @@ export class AnelfClient extends EventEmitter {
         ...(signal ? [signal] : []),
       ]),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`HTTP ${response.status}`);
+    }
     return (await response.json()) as Record<string, unknown>;
   }
-  private async history(signal: AbortSignal, generation: number): Promise<void> {
-    const url = this.endpoint('/api/sessions/history');
+  private async openStream(signal: AbortSignal, messageId?: string): Promise<Response> {
+    const url = this.endpoint('/api/chat/stream');
     url.search = new URLSearchParams({
-      user_id: this.config?.userId ?? '',
-      session_id: this.config?.sessionId ?? '',
-      limit: '50',
+      ...this.target(),
+      ...(messageId ? { message_id: messageId } : {}),
     }).toString();
+    const handshake = new AbortController();
+    const timer = setTimeout(
+      () => handshake.abort(new ConnectionFailure('连接超时（15 秒），请检查服务状态和网络')),
+      15000,
+    );
     const response = await this.fetcher(url, {
-      headers: this.headers(),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-    });
-    if (!response.ok) throw new Error(`History HTTP ${response.status}`);
-    const data = (await response.json()) as {
-      messages?: { id: string | number; role: string; content: string }[];
+      headers: { ...this.headers(), Accept: 'text/event-stream' },
+      redirect: 'error',
+      signal: AbortSignal.any([signal, handshake.signal]),
+    }).finally(() => clearTimeout(timer));
+    try {
+      if (messageId && response.status === 422 && !this.messageStreams) return response;
+      checkStreamResponse(response);
+      return response;
+    } catch (error) {
+      await response.body?.cancel();
+      throw error;
+    }
+  }
+  private reconcileHistory(generation: number): void {
+    this.refreshing?.abort();
+    const refresh = new AbortController();
+    this.refreshing = refresh;
+    void this.history(refresh.signal, generation)
+      .catch(() => {
+        if (!refresh.signal.aborted && generation === this.generation)
+          this.state.detail = '历史暂时不可用，请稍后重连核对。';
+      })
+      .finally(() => {
+        if (this.refreshing === refresh) this.refreshing = undefined;
+        if (!refresh.signal.aborted && generation === this.generation) this.notify();
+      });
+  }
+  private async history(signal: AbortSignal, generation: number): Promise<void> {
+    const cursor = this.messageStreams ? historyCursor(this.state.messages) : undefined;
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+    const read = async (limit: number, after?: number): Promise<HistoryRow[]> => {
+      deadline.throwIfAborted();
+      const url = this.endpoint('/api/sessions/history');
+      url.search = new URLSearchParams({
+        ...this.target(),
+        limit: String(limit),
+        ...(after ? { after_id: String(after) } : {}),
+      }).toString();
+      const response = await this.fetcher(url, {
+        headers: this.headers(),
+        redirect: 'error',
+        signal: deadline,
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('History HTTP ' + response.status);
+      }
+      const data = (await response.json()) as { messages?: HistoryRow[] };
+      if (!Array.isArray(data.messages)) throw new Error('Invalid history');
+      return data.messages;
     };
+    let rows = await read(cursor ? historyLimit : 50, cursor);
+    // An ascending page can end before the present. The UI retains only the newest 100 rows.
+    if (cursor && rows.length >= historyLimit) rows = await read(historyLimit);
     if (signal.aborted || generation !== this.generation) return;
-    const rows = (data.messages ?? []).filter((row) => typeof row.content === 'string').slice(-50);
-    const remaining = [...this.state.messages];
-    const history = rows.map((row) => {
-      const line = { id: `history-${row.id}`, role: row.role, text: row.content.slice(0, 16000) };
-      const found = remaining.findIndex(
-        (item) =>
-          item.id === line.id || (item.role === line.role && item.text.trim() === line.text.trim()),
-      );
-      if (found >= 0) remaining.splice(found, 1);
-      return line;
-    });
-    this.state.messages = [...history, ...remaining].slice(-100);
+    this.state.messages = mergeHistory(this.state.messages, rows);
   }
   private async run(generation: number, signal: AbortSignal): Promise<void> {
     let attempt = 0;
@@ -211,26 +387,7 @@ export class AnelfClient extends EventEmitter {
           this.state.detail = '正在自动重试，等待服务响应（最多 15 秒）；已执行动作不会重播';
           this.notify();
         }
-        const url = this.endpoint('/api/chat/stream');
-        url.search = new URLSearchParams({
-          user_id: this.config?.userId ?? '',
-          session_id: this.config?.sessionId ?? '',
-        }).toString();
-        const handshake = new AbortController();
-        const timer = setTimeout(
-          () => handshake.abort(new ConnectionFailure('连接超时（15 秒），请检查服务状态和网络')),
-          15000,
-        );
-        const response = await this.fetcher(url, {
-          headers: { ...this.headers(), Accept: 'text/event-stream' },
-          signal: AbortSignal.any([sessionSignal, handshake.signal]),
-        }).finally(() => clearTimeout(timer));
-        try {
-          checkStreamResponse(response);
-        } catch (error) {
-          await response.body?.cancel();
-          throw error;
-        }
+        const response = await this.openStream(sessionSignal);
         stream = consumeSse(response, sessionSignal, (data) => this.frame(data, generation)).then(
           () => {
             throw new ConnectionFailure('频道事件流已关闭');
@@ -261,7 +418,7 @@ export class AnelfClient extends EventEmitter {
         }
       } catch (error) {
         if (signal.aborted || generation !== this.generation) return;
-        if (this.state.busy) this.stopped = true;
+        if (this.turn?.scope === 'session') this.stopped = true;
         const failure = connectionFailure(error);
         if (!connected || !failure.retryable) {
           this.state.status = 'error';
@@ -280,8 +437,11 @@ export class AnelfClient extends EventEmitter {
       await delay(retryMs, undefined, { signal }).catch(() => {});
     }
   }
-  private frame(raw: string, generation: number): void {
+  private frame(raw: string, generation: number, source?: Turn): void {
     if (generation !== this.generation) return;
+    const turn = this.turn;
+    if (source && source !== turn) return;
+    if (!source && turn && turn.scope !== 'session' && !turn.lost) return;
     let frame: Record<string, unknown>;
     try {
       frame = JSON.parse(raw) as Record<string, unknown>;
@@ -290,25 +450,44 @@ export class AnelfClient extends EventEmitter {
     }
     if (!frame || typeof frame !== 'object') return;
     if (typeof frame.session_id === 'string' && frame.session_id !== this.config?.sessionId) return;
-    if (frame.type === 'delta' && !frame.reasoning && typeof frame.delta === 'string') {
-      if (!this.stopped) this.state.draft = (this.state.draft + frame.delta).slice(-16000);
-      if (typeof frame.turn_id === 'string') this.turn = frame.turn_id;
+    if (turn?.lost && (!turn.runId || frame.turn_id !== turn.runId)) return;
+    if (turn?.runId && frame.turn_id && frame.turn_id !== turn.runId) return;
+    if (turn && frame.message_id && frame.message_id !== turn.id) return;
+    if (frame.type === 'resync') {
+      if (!turn) this.reconcileHistory(generation);
+      else {
+        turn.gap = true;
+        this.state.draft = '';
+        this.state.detail = '部分过程消息缺失，正在等待最终回复。';
+        this.notify();
+      }
+      return;
     }
-    if (frame.type === 'reply' && typeof frame.content === 'string') this.reply(frame.content);
+    if (frame.type === 'reply' && typeof frame.content === 'string') {
+      this.reply(frame.content);
+      return;
+    }
+    if (!turn) return;
     if (
-      frame.type === 'turn_end' &&
-      (!this.turn || !frame.turn_id || frame.turn_id === this.turn)
-    ) {
-      this.state.busy = false;
-      this.state.draft = '';
-      this.state.detail =
-        frame.reason === 'interrupted'
-          ? 'Anelf 本轮已停止'
-          : frame.error
-            ? 'Anelf 本轮执行失败'
-            : '';
+      (frame.type === 'turn_started' || frame.type === 'delta') &&
+      typeof frame.turn_id === 'string' &&
+      frame.turn_id
+    )
+      turn.runId = frame.turn_id;
+    if (frame.type === 'delta' && !frame.reasoning && typeof frame.delta === 'string') {
+      if (this.stopped || turn.gap) return;
+      this.state.draft = (this.state.draft + frame.delta).slice(-16000);
+      this.emit('draft', this.state.draft);
+    } else if (frame.type === 'turn_end') {
+      const interrupted = frame.reason === 'interrupted';
+      const failed = !interrupted && (frame.reason === 'failed' || frame.error === true);
+      this.finishTurn(interrupted ? 'Anelf 本轮已停止' : failed ? 'Anelf 本轮执行失败' : '');
+      if (failed && !this.stopped)
+        this.state.turnError = '本轮回复失败，请核对记录后再决定是否重试。';
+      else delete this.state.turnError;
+      this.notify();
+      if (turn.gap || turn.lost) this.reconcileHistory(generation);
     }
-    this.notify();
   }
   private reply(text: string): void {
     const digest = createHash('sha256')
@@ -324,7 +503,7 @@ export class AnelfClient extends EventEmitter {
           id: `reply-${digest}`,
           session: this.state.session,
           expiresAt: Date.now() + 60000,
-          commands: [{ action: 'say', text: text.slice(0, 4000), durationMs: 8000 }],
+          commands: [{ action: 'say', text: replyPreview(text), durationMs: 8000 }],
         });
     } catch {
       this.state.detail = '回复气泡未显示，请在对话记录中查看';
@@ -333,7 +512,7 @@ export class AnelfClient extends EventEmitter {
   private addLine(id: string, role: string, text: string): void {
     if (!this.state.messages.some((line) => line.id === id))
       this.state.messages.push({ id, role, text });
-    this.state.messages = this.state.messages.slice(-100);
+    this.state.messages = this.state.messages.slice(-historyLimit);
     this.notify();
   }
 }

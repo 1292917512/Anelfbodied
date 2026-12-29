@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { cancelSchema, commandSchema } from '../protocol/schema';
@@ -19,7 +20,7 @@ export function createMcp(
         'Use actions when they help the current task; ordinary conversation does not require animation. ' +
         'Start with pet_capabilities: actions contains common operation schemas; model.actions contains the active skin content. ' +
         'Use perform only with a discovered name, the current model.revision and model.status ready. ' +
-        'pet_execute takes a top-level desktop-pet/1 batch with a unique id, a task session, expiresAt computed from current Unix milliseconds, and sequential commands. ' +
+        'For a new pet_execute batch copy the four top-level fields from a fresh pet_capabilities.batchTemplate and add commands. Keep the task session for related batches. ' +
         'Allow the client timeout to cover queueing, action durations and any user answer. ' +
         'Read receipts to confirm completion; ask answers are in the corresponding results entry. ' +
         'After an interrupted call, query pet_state with the original id before deciding what to do. Never blindly replay uncertain work. ' +
@@ -30,16 +31,29 @@ export function createMcp(
     'pet_capabilities',
     {
       description:
-        'Discover actions (common operation schemas) and model.actions (active skin content), plus model readiness, revision, bindings and suggested durations. Call again after skin changes or before using a behavior mapping. Use perform with a discovered name and current revision only while model.status is ready. Bindings are mappings, not tools; never assume fixed motion names.',
+        'Discover actions (common schemas), model.actions (skin content), model readiness, revision, bindings and suggested durations. For one new batch, copy batchTemplate fields into pet_execute and add commands. The template uses the desktop clock and expires in five minutes. Refresh after a skin change. Use perform only with a discovered name, current revision and ready model.',
       annotations: { readOnlyHint: true },
     },
-    async () => result(controller.capabilities()),
+    async () => {
+      const capabilities = controller.capabilities();
+      const serverTimeMs = Date.now();
+      return result({
+        serverTimeMs,
+        batchTemplate: {
+          protocol: capabilities.protocol,
+          id: randomUUID(),
+          session: randomUUID(),
+          expiresAt: serverTimeMs + capabilities.limits.maxLifetimeMs,
+        },
+        ...capabilities,
+      });
+    },
   );
   server.registerTool(
     'pet_execute',
     {
       description:
-        'Execute a top-level batch: protocol desktop-pet/1, unique id, task session, expiresAt in current Unix milliseconds (future, at most five minutes), and 1–16 sequential commands. Do not wrap it in payload or message. Expiry covers queueing and execution. Waits for a terminal receipt; ask returns the real answer in its results entry. Inspect partial results, not just status. After interruption query pet_state first; retries must reuse the entire original batch including expiresAt. Never blindly replay unknown work.',
+        'Execute a top-level batch. Copy protocol, id, session and expiresAt from a fresh pet_capabilities.batchTemplate and add 1–16 sequential commands. Expiry is in Unix milliseconds, at most five minutes, including queueing and execution. Waits for a terminal receipt. Read results for partial progress and the actual ask answer. After interruption query pet_state first. A retry must reuse the entire original batch including expiresAt. Never blindly replay unknown work.',
       inputSchema: commandSchema,
     },
     async (command, extra) => {

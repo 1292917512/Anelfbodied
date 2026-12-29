@@ -22,7 +22,9 @@
 
 连接页默认只显示频道地址、API Token 和连接操作；会话标识、技能名称等位于“更多选项”。填写 Anelf 的 **HTTP API 频道**地址和凭据，不能使用 WebUI 登录信息。
 
-普通频道消息只有话语，动作由关联的 MCP 工具执行。默认技能名为 `anelfbodied-control`，空白输入也使用此默认值。连接后可手动点击“让 AI 安装技能”，展开查看说明与结果；不会在启动或重连时自动发送。
+普通消息传递话语，动作通过关联的 MCP 工具执行。连接后点击“检查接入”，可核对技能、MCP 绑定、本机模型和当前会话的工具状态。默认技能为 `anelfbodied-control`。如需安装，点“让 AI 安装技能”。请求默认不含控制 Token，启动和重连均不会自动发送。
+
+Agent 调用 `pet_capabilities` 后，复制返回的 `batchTemplate` 四个字段并加入 `commands`，即可通过 `pet_execute` 执行一批动作。用原始批次编号查询回执，可避免结果未确认时重复执行。
 
 MCP 地址默认 `http://127.0.0.1:46187/mcp`。在“MCP / 消息协议”中复制配置；连接详情包含本机控制 Token。Agent 先调用 `pet_capabilities` 发现当前模型动作与行为映射，再通过 `pet_execute` 执行；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
 

@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import {
   configureConnectionSchema,
+  type AccessReport,
   type ConnectionAction,
   type ConnectionControl,
   type ConnectionOverview,
@@ -9,6 +10,7 @@ import {
 } from './contracts';
 import type { ConnectionConfig } from './schema';
 import type { ConnectionState } from '../../contracts/channel';
+import { resolveSkillName } from './skill';
 
 interface SettingsStore {
   get(): ConnectionConfig;
@@ -17,6 +19,7 @@ interface SettingsStore {
 }
 interface Channel {
   snapshot(): ConnectionState;
+  checkAccess(signal?: AbortSignal): Promise<AccessReport>;
   connect(config: ConnectionConfig, signal?: AbortSignal): Promise<void>;
   disconnect(): Promise<void>;
   stop(signal?: AbortSignal): Promise<void>;
@@ -45,12 +48,29 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
   }
   snapshot(): ConnectionOverview {
     const { status, detail, busy } = this.channel.snapshot();
+    const settings = this.settings.view();
     return {
-      settings: this.settings.view(),
+      settings,
+      effectiveSkill: resolveSkillName(settings.skillName),
       revision: this.revision,
       updating: this.updating,
       connection: { status, detail, busy },
     };
+  }
+  async check(signal?: AbortSignal): Promise<AccessReport> {
+    if (this.closed || this.updating) throw new Error('请等待连接配置完成');
+    signal?.throwIfAborted();
+    if (this.channel.snapshot().status !== 'online')
+      return {
+        skillName: resolveSkillName(this.settings.view().skillName),
+        status: 'offline',
+        message: '请先连接 Anelf HTTP API 频道。',
+      };
+    const revision = this.revision;
+    const report = await this.channel.checkAccess(signal);
+    if (this.updating || revision !== this.revision || this.channel.snapshot().status !== 'online')
+      throw new Error('连接已变化，请重新检查');
+    return report;
   }
   async configure(input: unknown, signal?: AbortSignal): Promise<ConnectionOverview> {
     const { connect, expectedRevision, ...patch } = configureConnectionSchema.parse(input);

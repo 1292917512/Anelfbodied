@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot, PanelView } from '../../contracts/client';
 import { SettingsPanel } from './SettingsPanel';
 import { Receipts } from './Receipts';
@@ -13,15 +13,34 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [view, setView] = useState<PanelView>('settings');
   const [error, setError] = useState('');
+  const scroll = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const lastMessage = snapshot?.connection.messages.at(-1);
+  useLayoutEffect(() => {
+    if (view !== 'history') {
+      followLatest.current = true;
+      return;
+    }
+    const host = scroll.current;
+    if (host && followLatest.current) host.scrollTop = host.scrollHeight;
+  }, [view, lastMessage?.id, lastMessage?.text, snapshot?.connection.messages.length]);
   useEffect(() => {
     void window.embodied
       .snapshot()
       .then(setSnapshot)
       .catch((error) => setError(String(error)));
     const off = window.embodied.onState(setSnapshot);
-    const offView = window.embodied.onView(setView);
+    const offView = window.embodied.onView((next) => {
+      if (next === 'history') {
+        followLatest.current = true;
+        const host = scroll.current;
+        if (host) host.scrollTop = host.scrollHeight;
+      }
+      setView(next);
+    });
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') window.embodied.hidePanel();
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented)
+        window.embodied.hidePanel();
     };
     window.addEventListener('keydown', escape);
     return () => {
@@ -121,7 +140,16 @@ export function App() {
       {view === 'settings' && snapshot.connection.status !== 'offline' && (
         <ConnectionStatus connection={snapshot.connection} />
       )}
-      <div className="detail-scroll">
+      <div
+        className="detail-scroll"
+        ref={scroll}
+        onScroll={(event) => {
+          if (view === 'history') {
+            const host = event.currentTarget;
+            followLatest.current = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
+          }
+        }}
+      >
         {view === 'appearance' ? (
           <AppearancePanel
             appearance={snapshot.appearance}

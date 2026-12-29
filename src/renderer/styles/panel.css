@@ -255,10 +255,40 @@
   margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+.access-heading,
+.access-note,
+.access-warning,
+.access-result,
+.channel-guide .checkbox,
+.channel-guide .hint {
+  color: #536353;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.access-heading strong {
+  color: var(--ink);
+  margin-right: 6px;
+}
+.channel-guide .checkbox,
+.channel-guide .checkbox input {
+  margin: 0;
+}
+.access-warning {
+  color: var(--red);
+}
+.access-result {
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: #774c21;
+  background: #fff2d9;
+}
+.access-result[data-status='ready'] {
+  color: #345b3c;
+  background: #e6f0de;
 }
 .guide-actions {
   display: flex;
@@ -280,12 +310,8 @@
   line-height: 1.6;
 }
 .channel-guide details {
-  font-size: 11px;
-  flex: 1;
-  min-width: 120px;
-}
-.channel-guide details[open] {
-  flex-basis: 100%;
+  font-size: 12px;
+  min-width: 0;
 }
 .guide-preview {
   max-height: 260px;

@@ -15,6 +15,49 @@ afterEach(async () => {
   local = undefined;
 });
 describe('HTTP and real MCP transport', () => {
+  it('issues usable MCP batch fields and returns real answers with idempotent retries', async () => {
+    let count = 0;
+    controller = new Controller(
+      {
+        execute: async () => {
+          count++;
+          return { outcome: 'completed', answer: '继续' };
+        },
+      },
+      new Journal(),
+    );
+    local = await startServer(controller, token);
+    const client = new Client({ name: 'template-test', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('/mcp', local.url), {
+        requestInit: { headers: { Authorization: 'Bearer ' + token } },
+      }),
+    );
+    try {
+      const read = async () =>
+        (await client.callTool({ name: 'pet_capabilities', arguments: {} })).structuredContent as {
+          serverTimeMs: number;
+          batchTemplate: { id: string; expiresAt: number };
+        };
+      const { batchTemplate, serverTimeMs } = await read();
+      expect(batchTemplate.expiresAt - serverTimeMs).toBe(300000);
+      expect((await read()).batchTemplate.id).not.toBe(batchTemplate.id);
+      const command = { ...batchTemplate, commands: [{ action: 'ask', question: '继续吗？' }] };
+      for (let i = 0; i < 2; i++) {
+        const receipt = await client.callTool({ name: 'pet_execute', arguments: command });
+        expect(receipt.structuredContent).toMatchObject({
+          id: batchTemplate.id,
+          status: 'completed',
+          results: [{ outcome: 'completed', answer: '继续' }],
+        });
+      }
+      expect(count).toBe(1);
+      expect(controller.active).toBe(false);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('shares command identity and receipts across both transports', async () => {
     let calls = 0;
     controller = new Controller(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CompanionState } from '../../contracts/client';
 import type { PetState } from './engine';
 import { Icon } from '../components/Icon';
@@ -11,6 +11,7 @@ export function PetBubble({
   close,
   answer,
   connect,
+  history,
   placement,
 }: {
   state: PetState;
@@ -19,12 +20,16 @@ export function PetBubble({
   close(): void;
   answer(text: string): void;
   connect(): void;
+  history(): void;
   placement: CSSProperties;
 }) {
   const [draft, setDraft] = useState('');
   const [response, setResponse] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
+  const [turnError, setTurnError] = useState('');
+  useEffect(() => setTurnError(companion.turnError ?? ''), [companion.turnError]);
+  const alert = error || turnError;
   useEffect(() => {
     if (!open || state.question) return;
     window.embodied.focusPet(true);
@@ -56,10 +61,29 @@ export function PetBubble({
     });
   };
   const thinking = companion.busy && !state.text && !state.question;
-  if (!open && !state.text && !state.question && !thinking && !error) return null;
+  const stream = useRef<HTMLParagraphElement>(null);
+  const answerText = useRef<HTMLParagraphElement>(null);
+  const reading = useRef({ follow: true, top: 0, streamed: false });
+  const [showHistory, setShowHistory] = useState(false);
+  const isReply = Boolean(state.text && state.text === companion.replyPreview);
+  useLayoutEffect(() => {
+    const node = stream.current;
+    if (thinking && !companion.draft) reading.current = { follow: true, top: 0, streamed: false };
+    if (!node) return;
+    reading.current.streamed = true;
+    node.scrollTop = reading.current.follow ? node.scrollHeight : reading.current.top;
+  }, [thinking, companion.draft]);
+  useLayoutEffect(() => {
+    const node = answerText.current;
+    setShowHistory(Boolean(node && isReply && node.scrollHeight > node.clientHeight));
+    if (!node) return;
+    const { streamed, follow, top } = reading.current;
+    node.scrollTop = isReply && streamed ? (follow ? node.scrollHeight : top) : 0;
+  }, [isReply, state.text, state.question]);
+  if (!open && !state.text && !state.question && !thinking && !alert) return null;
   return (
     <div className={`pet-bubble ${open ? 'typing' : ''}`} style={placement} role="status">
-      {(open || thinking || error) && (
+      {(open || thinking) && (
         <div className="bubble-tools">
           <span>
             {thinking
@@ -86,10 +110,27 @@ export function PetBubble({
         </div>
       )}
       {(state.text || state.question) && (
-        <p className="bubble-text">{state.text || state.question}</p>
+        <p ref={answerText} className="bubble-text">
+          {state.text || state.question}
+        </p>
+      )}
+      {showHistory && isReply && (
+        <button className="bubble-history" onClick={history}>
+          查看对话记录 ↗
+        </button>
       )}
       {thinking && companion.draft && (
-        <p className="bubble-text draft">{companion.draft.slice(-500)}</p>
+        <p
+          className="bubble-text draft"
+          ref={stream}
+          onScroll={(event) => {
+            const node = event.currentTarget;
+            reading.current.follow = node.scrollHeight - node.clientHeight - node.scrollTop < 24;
+            reading.current.top = node.scrollTop;
+          }}
+        >
+          {companion.draft}
+        </p>
       )}
       {state.question ? (
         <>
@@ -160,10 +201,17 @@ export function PetBubble({
           </>
         )
       )}
-      {error && (
+      {alert && (
         <div className="bubble-error" role="alert">
-          {error}
-          <button className="icon-button" aria-label="关闭错误" onClick={() => setError('')}>
+          {alert}
+          <button
+            className="icon-button"
+            aria-label="关闭错误"
+            onClick={() => {
+              setError('');
+              setTurnError('');
+            }}
+          >
             <Icon name="close" />
           </button>
         </div>

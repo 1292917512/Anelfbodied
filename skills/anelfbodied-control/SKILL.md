@@ -59,7 +59,7 @@ anelfbodied-control/
 
 1. 确认接入对象是用户指定的 AnelfBodied。MCP 可用时优先调用现有工具；不要为了控制本机角色先修改 Anelf 频道配置。频道离线不影响本机 MCP/HTTP 动作。
 2. 首次接入、换肤或模型重新加载后，读取 `pet_capabilities` 或 `GET /v1/capabilities`，确认 `desktop-pet/1` 和所需动作；MCP 工具名称可能带宿主前缀，以实际工具列表为准。
-3. 生成满足任务的短批次。`pet_execute` 参数直接包含 `protocol:"desktop-pet/1"`、唯一 `id`、任务级 `session`、当前 Unix 毫秒时间计算的 `expiresAt` 和 `commands`，不再套一层 `payload`。通过宿主时间或执行工具取得当前时间，不照抄旧时间戳。有效期最多五分钟，每批 1–16 步，顺序执行，不能表示并行动作或条件分支。先查询能力中的动作参数，再填具体值，不在参数中放表达式。
+3. MCP 新批次优先复制刚取得的 `pet_capabilities.batchTemplate` 里的 `protocol`、`id`、`session` 和 `expiresAt` 到 `pet_execute` 顶层，加入 `commands`。例如用户要桌宠询问选择时，加入 `"commands":[{"action":"ask","question":"先看哪一项？","options":["外观","连接"]}]`。模板只用一次。同一任务的后续批次保留任务 `session`，使用新编号。旧版和 HTTP 调用需自行生成唯一编号及未来五分钟内的 Unix 毫秒时间。每批 1–16 步，顺序执行。
 4. 读取实际回执。`accepted`、`running` 不是完成；提问只使用回执中的真实 `answer` 决策；部分完成只报告已确认的步骤。
 5. 用户停止、拖动接管或返回 `unknown` 时，按[执行与恢复](references/control/execution.md)收束，不换新 ID 自动重播，也不自动移动回原位置。
 
@@ -78,7 +78,7 @@ anelfbodied-control/
 收到安装接入请求后，核实技能存在、绑定正确且 `pet_capabilities` 调用成功，才回复“安装完成”并简述技能名称和连接状态。未完成则回复“安装未完成”并说明阻碍；不把收到消息或保存配置当作安装成功。
 
 1. 查看本技能附带的 MCP 状态。缺少关联时，用 `get_skill` 和 `list_mcp_servers` 核对已有配置；绑定使用 `set_skill_mcp_servers(name="anelfbodied-control", server_names=[实际服务名])`，只关联用户指定的桌宠服务。该列表替换完整关联，已有其他关联时一并保留。关联保存于服务端技能账本，不在本文件中写地址或 Token。
-2. 关联不代表连接或工具激活。按任务需要用 `connect_mcp_server` 连接已有服务，再用 `activate_tool_group(group="mcp:实际服务名")` 激活当前会话的工具组，以宿主实际工具名和参数为准。不要猜服务名、凭据或创建重复服务。
+2. 根据 `mcp_status` 决定下一步。对已启用但断开的服务按需调用 `connect_mcp_server(server_name=实际服务名)`。对 `sleeping` 或 `on_demand` 组按需调用 `activate_tool_group(group="mcp:实际服务名")`。服务或分组已明确停用时先确认用户意愿。用户要求检查接入时可调用 `pet_connection_check` 核对本机版本和工具名，该检查会计一次技能读取。日常聊天无需重复检查。
 3. 调用关联服务的 `pet_capabilities`、`pet_execute`、`pet_state`、`pet_cancel` 完成动作。`ask` 的真实回答由 `pet_execute` 回执返回，可据此继续工具调用，不需要额外聊天事件。
 4. 最终频道回复会自动显示为气泡，同一句结束语无需先调用 `say` 再重复回复。MCP 不可用时用普通话语说明实际状态，不把动作 JSON 塞进正文作为替代，也不声称已完成。
 

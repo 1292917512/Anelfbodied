@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PetEngine, type PetState } from './engine';
 import {
   bubblePlacement,
@@ -127,7 +127,7 @@ export function Pet() {
     engine.current = runtime;
     const resize = () => setSize({ width: innerWidth, height: innerHeight });
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) close();
     };
     const blur = () => {
       setTyping(false);
@@ -178,6 +178,22 @@ export function Pet() {
   }, [state.x, state.y, state.bounds]);
   const { x, y } = petAnchor(size, state, scale, state.bounds);
   const visible = visibleModelBounds({ x, y }, diameter, controlBounds);
+  const [occupied, setOccupied] = useState<Bounds>();
+  useLayoutEffect(() => {
+    const bubble = wheel && pointer.anchor.current?.querySelector<HTMLElement>('.pet-bubble');
+    if (!bubble) {
+      setOccupied(undefined);
+      return;
+    }
+    const measure = () => {
+      const { x, y, width, height } = bubble.getBoundingClientRect();
+      setOccupied({ x, y, width, height });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(bubble);
+    measure();
+    return () => observer.disconnect();
+  }, [wheel, state.question, state.text, companion.busy, companion.turnError, size, scale, x, y]);
   const openPanel = (view: PanelView) => {
     const bounds = measureControls();
     setWheel(false);
@@ -200,6 +216,7 @@ export function Pet() {
           close={close}
           answer={(text) => engine.current?.answer(text)}
           connect={() => openPanel('settings')}
+          history={() => openPanel('history')}
           placement={bubblePlacement(size, visible, { x, y, width: diameter, height: diameter })}
         />
         {notice && (
@@ -266,7 +283,7 @@ export function Pet() {
       </div>
       {wheel && (
         <PetWheel
-          position={wheelPosition(size, visible)}
+          position={wheelPosition(size, visible, occupied)}
           busy={companion.active || companion.busy}
           close={() => {
             setWheel(false);

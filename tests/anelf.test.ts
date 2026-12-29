@@ -16,6 +16,7 @@ afterEach(async () => {
 
 async function fixture(driver: ActionDriver) {
   const streams = new Set<ServerResponse>();
+  const scoped = new Map<string, ServerResponse>();
   const histories = new Set<ServerResponse>();
   const requests: { path: string; data: Record<string, unknown> }[] = [];
   const state = {
@@ -23,6 +24,12 @@ async function fixture(driver: ActionDriver) {
     dropPost: false,
     stopStatus: 'idle',
     subscriptions: 0,
+    supportsMessageStreams: false,
+    messageSubscriptions: [] as string[],
+    pauseSubscription: false,
+    historyReads: 0,
+    afterIds: [] as (string | null)[],
+    postStatus: 'accepted',
     streamStatus: 200,
     streamType: 'text/event-stream',
     holdHistory: false,
@@ -34,8 +41,28 @@ async function fixture(driver: ActionDriver) {
       res.writeHead(401).end();
       return;
     }
-    const path = new URL(req.url!, 'http://localhost').pathname;
+    const url = new URL(req.url!, 'http://localhost');
+    const path = url.pathname;
     if (path === '/api/chat/stream') {
+      const messageId = url.searchParams.get('message_id');
+      if (messageId) {
+        state.messageSubscriptions.push(messageId);
+        if (state.pauseSubscription) return;
+        if (state.supportsMessageStreams) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'X-Anelf-Stream-Scope': 'message',
+          });
+          res.write(': subscribed\n\n');
+          scoped.set(messageId, res);
+          req.on('close', () => scoped.delete(messageId));
+          return;
+        }
+        // Old services ignore the query and return an ordinary stream without confirmation.
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(': connected\n\n');
+        return;
+      }
       state.subscriptions++;
       if (state.streamStatus !== 200 || state.streamType !== 'text/event-stream') {
         res.writeHead(state.streamStatus, { 'Content-Type': state.streamType }).end();
@@ -48,6 +75,9 @@ async function fixture(driver: ActionDriver) {
       return;
     }
     if (path === '/api/sessions/history') {
+      state.historyReads++;
+      const after = url.searchParams.get('after_id');
+      state.afterIds.push(after);
       if (state.holdHistory) {
         histories.add(res);
         req.on('close', () => histories.delete(res));
@@ -55,7 +85,9 @@ async function fixture(driver: ActionDriver) {
       }
       res.statusCode = state.historyStatus;
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ messages: state.history }));
+      const rows = state.history.filter((row) => !after || row.id > Number(after));
+      const limit = Number(url.searchParams.get('limit'));
+      res.end(JSON.stringify({ messages: after ? rows.slice(0, limit) : rows.slice(-limit) }));
       return;
     }
     let raw = '';
@@ -66,7 +98,9 @@ async function fixture(driver: ActionDriver) {
       return;
     }
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ status: path.includes('control') ? state.stopStatus : 'accepted' }));
+    res.end(
+      JSON.stringify({ status: path.includes('control') ? state.stopStatus : state.postStatus }),
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -99,6 +133,12 @@ async function fixture(driver: ActionDriver) {
     requests,
     state,
     frame,
+    scoped,
+    messageFrame: (data: object) => {
+      const stream = scoped.get(state.messageSubscriptions.at(-1)!);
+      if (!stream) throw new Error('No active message subscription');
+      stream.write('data: ' + JSON.stringify(data) + '\n\n');
+    },
     reconnect: () => {
       for (const stream of streams) stream.end();
     },
@@ -107,6 +147,150 @@ async function fixture(driver: ActionDriver) {
 }
 
 describe('Anelf HTTP channel adapter', () => {
+  it('uses the last confirmed row to reconcile a gap, caps large gaps and never speaks history', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    f.state.supportsMessageStreams = true;
+    const row = (id: number) => ({ id, role: 'assistant', content: '相同文本' });
+    f.state.history.push(row(1), row(2));
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    await f.client.send('对齐');
+    f.state.history.push({ id: 3, role: 'user', content: '对齐' }, row(4));
+    f.messageFrame({ type: 'resync', reconnect: false });
+    f.messageFrame({ type: 'turn_end' });
+    await expect
+      .poll(() => f.client.snapshot().messages.map((line) => line.id))
+      .toEqual(['history-1', 'history-2', 'history-3', 'history-4']);
+    expect(f.state.afterIds).toEqual([null, '2']);
+    f.state.history.push(...Array.from({ length: 130 }, (_, i) => row(i + 5)));
+    f.frame({ type: 'resync', reconnect: true });
+    await expect.poll(() => f.client.snapshot().messages.at(-1)?.id).toBe('history-134');
+    expect(f.client.snapshot().messages).toHaveLength(100);
+    expect(f.client.snapshot().messages[0]?.id).toBe('history-35');
+    expect(f.state.afterIds).toEqual([null, '2', '4', null]);
+    expect(f.controller.list()).toHaveLength(0);
+  });
+
+  it('scopes a reply to the subscribed message and stops the observed run without waiting for a delta', async () => {
+    const spoken: string[] = [];
+    const f = await fixture({
+      execute: async (action) => {
+        if (action.action === 'say') spoken.push(action.text);
+        return { outcome: 'completed' };
+      },
+    });
+    f.state.supportsMessageStreams = true;
+    f.state.stopStatus = 'ok';
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    expect(f.state.messageSubscriptions).toHaveLength(0);
+    await f.client.send('开始');
+    const id = f.state.messageSubscriptions[0];
+    expect(id).toBeTruthy();
+    expect(f.requests[0]?.data).toMatchObject({ request_id: id, message_id: id });
+    f.frame({ type: 'delta', turn_id: 'other', delta: '另一个会话请求' });
+    f.frame({ type: 'reply', content: '另一个回复' });
+    f.frame({ type: 'turn_end', turn_id: 'other' });
+    f.messageFrame({ type: 'turn_started', turn_id: 'ours' });
+    f.messageFrame({ type: 'turn_end', turn_id: 'wrong' });
+    f.messageFrame({ type: 'reply', content: '自己的回复' });
+    await expect.poll(() => spoken).toEqual(['自己的回复']);
+    expect(f.client.snapshot()).toMatchObject({ busy: true, draft: '' });
+    await f.client.stop();
+    expect(f.requests.at(-1)?.data).toMatchObject({ action: 'stop', run_id: 'ours' });
+    expect(f.requests.at(-1)?.data).not.toHaveProperty('message_id');
+    f.messageFrame({ type: 'turn_end', reason: 'interrupted', turn_id: 'ours' });
+    await expect.poll(() => f.client.snapshot().busy).toBe(false);
+    await expect.poll(() => f.scoped.size).toBe(0);
+    expect(spoken).toEqual(['自己的回复']);
+  });
+
+  it('targets a queued stop by message and treats pending as non-terminal', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    f.state.supportsMessageStreams = true;
+    f.state.stopStatus = 'pending';
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    await f.client.send('排队');
+    await f.client.stop();
+    expect(f.requests.at(-1)?.data).toMatchObject({
+      action: 'stop',
+      message_id: f.state.messageSubscriptions[0],
+    });
+    expect(f.requests.at(-1)?.data).not.toHaveProperty('run_id');
+    expect(f.client.snapshot().busy).toBe(true);
+    f.messageFrame({ type: 'turn_started', turn_id: 'late' });
+    f.messageFrame({ type: 'reply', content: '迟到的回复' });
+    f.messageFrame({ type: 'turn_end', turn_id: 'late', reason: 'interrupted', error: true });
+    await expect.poll(() => f.client.snapshot().busy).toBe(false);
+    expect(f.client.snapshot().turnError).toBeUndefined();
+    expect(f.controller.list()).toHaveLength(0);
+    f.state.supportsMessageStreams = false;
+    await expect(f.client.send('意外降级')).rejects.toThrow('尚未发送');
+    expect(f.requests).toHaveLength(2);
+    expect(f.client.snapshot().busy).toBe(false);
+  });
+
+  it('does not post or stop another run if cancelled before the message stream is open', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    f.state.pauseSubscription = true;
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    const pending = f.client.send('尚未发出');
+    await expect.poll(() => f.state.messageSubscriptions.length).toBe(1);
+    await f.client.stop();
+    await pending;
+    expect(f.requests).toHaveLength(0);
+    expect(f.client.snapshot()).toMatchObject({ busy: false, messages: [] });
+  });
+
+  it('drops incomplete drafts on resync, reconciles history without playback and exposes failures', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    f.state.supportsMessageStreams = true;
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    await f.client.send('检查');
+    f.messageFrame({ type: 'delta', delta: '开头', turn_id: 'r1' });
+    await expect.poll(() => f.client.snapshot().draft).toBe('开头');
+    f.messageFrame({ type: 'resync', missing: ['delta'], reconnect: false });
+    f.messageFrame({ type: 'delta', delta: '结尾', turn_id: 'r1' });
+    await expect.poll(() => f.client.snapshot().draft).toBe('');
+    f.state.history.push({ id: 2, role: 'assistant', content: '仅历史' });
+    f.messageFrame({ type: 'turn_end', turn_id: 'r1', reason: 'failed', error: false });
+    await expect.poll(() => f.state.historyReads).toBe(2);
+    await expect
+      .poll(() => f.client.snapshot().messages.some((m) => m.text === '仅历史'))
+      .toBe(true);
+    expect(f.client.snapshot().turnError).toContain('失败');
+    expect(f.controller.list()).toHaveLength(0);
+    await f.client.send('下一轮');
+    expect(f.client.snapshot()).toMatchObject({ busy: true, detail: '' });
+    expect(f.client.snapshot().turnError).toBeUndefined();
+    f.scoped.get(f.state.messageSubscriptions.at(-1)!)!.end();
+    await expect.poll(() => f.client.snapshot().busy).toBe(false);
+    expect(f.client.snapshot().turnError).toContain('未确认');
+    await f.client.stop();
+    expect(f.requests.filter((item) => item.path.endsWith('/control'))).toHaveLength(0);
+  });
+
+  it('uses legacy streams without repeated probes and releases busy on an explicit rejection', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    f.state.postStatus = 'error';
+    await expect(f.client.send('未受理')).rejects.toThrow('未受理');
+    expect(f.client.snapshot().busy).toBe(false);
+    f.state.postStatus = 'accepted';
+    await f.client.send('继续');
+    expect(f.state.messageSubscriptions).toHaveLength(1);
+    f.frame({ type: 'turn_started', turn_id: 'current' });
+    f.frame({ type: 'delta', delta: '错误的进度', turn_id: 'old' });
+    f.frame({ type: 'turn_end', turn_id: 'old' });
+    f.frame({ type: 'delta', delta: '正确的进度', turn_id: 'current' });
+    await expect.poll(() => f.client.snapshot().draft).toBe('正确的进度');
+    expect(f.client.snapshot().busy).toBe(true);
+  });
+
   it.each([undefined, '', '   '])(
     'uses the default skill for %j without automatically sending setup',
     async (skillName) => {
@@ -123,6 +307,9 @@ describe('Anelf HTTP channel adapter', () => {
       );
       expect(String(f.requests[0]?.data.message)).toContain('set_skill_mcp_servers');
       expect(String(f.requests[0]?.data.message)).not.toContain('fixture-token');
+      expect(JSON.stringify(f.client.snapshot())).not.toContain(local.token);
+      expect(String(f.requests[0]?.data.message)).toContain('JSON 字符串');
+      f.state.history.push({ id: 1, role: 'user', content: String(f.requests[0]?.data.message) });
       await expect(f.client.sendGuide(local)).rejects.toThrow('请等待');
       f.frame({ type: 'turn_end' });
       await expect.poll(() => f.client.snapshot().busy).toBe(false);
@@ -130,6 +317,8 @@ describe('Anelf HTTP channel adapter', () => {
       await expect.poll(() => f.state.subscriptions).toBe(2);
       await expect.poll(() => f.client.snapshot().status).toBe('online');
       expect(f.requests).toHaveLength(1);
+      expect(f.client.snapshot().messages).toHaveLength(1);
+      expect(JSON.stringify(f.client.snapshot())).not.toContain(local.token);
       await f.client.send('你好');
       expect(f.requests.at(-1)?.data).toMatchObject({
         message: '你好',

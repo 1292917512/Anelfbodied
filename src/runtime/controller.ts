@@ -101,6 +101,10 @@ export class Controller extends EventEmitter implements ControlService {
   list(owner?: string): Receipt[] {
     return this.journal.list(owner);
   }
+  get active(): boolean {
+    for (const job of this.jobs.values()) if (!terminal(job.receipt)) return true;
+    return false;
+  }
   async wait(owner: string, id: string): Promise<Receipt> {
     const job = this.jobs.get(recordKey(owner, id));
     const receipt = job ? await job.done : this.get(owner, id);

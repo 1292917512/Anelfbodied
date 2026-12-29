@@ -3,6 +3,7 @@ import type { Snapshot } from '../../../contracts/client';
 import type { ConnectionOverview } from '../contracts';
 import { ChannelGuide } from './ChannelGuide';
 import { defaultSkillName } from '../skill';
+import { validChannelAddress } from '../address';
 
 export function ConnectionForm({
   snapshot,
@@ -19,6 +20,7 @@ export function ConnectionForm({
   const [clearToken, setClearToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [invalidUrl, setInvalidUrl] = useState(false);
   const dirty = Boolean(
     form.token ||
     clearToken ||
@@ -34,6 +36,7 @@ export function ConnectionForm({
     setBaseline(state);
     setForm({ ...state.settings, token: '' });
     setClearToken(false);
+    setInvalidUrl(false);
     setSaved(true);
   };
   useEffect(() => {
@@ -60,12 +63,17 @@ export function ConnectionForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (pending) return;
+          if (!validChannelAddress(form.baseUrl.trim())) {
+            setInvalidUrl(true);
+            event.currentTarget.querySelector<HTMLInputElement>('[name="baseUrl"]')?.focus();
+            return;
+          }
           setSubmitting(true);
           run(async () => {
             try {
               const { baseUrl, token, userId, sessionId, skillName } = form;
               const result = await window.embodied.configure({
-                baseUrl,
+                baseUrl: baseUrl.trim(),
                 token,
                 userId,
                 sessionId,
@@ -85,13 +93,27 @@ export function ConnectionForm({
             频道地址
             <input
               aria-label="频道地址"
+              name="baseUrl"
+              aria-invalid={invalidUrl}
+              aria-describedby="address-hint"
               value={form.baseUrl}
-              onChange={(event) => update('baseUrl', event.target.value)}
+              onChange={(event) => {
+                setInvalidUrl(false);
+                update('baseUrl', event.target.value);
+              }}
               placeholder="https://agent.example.com"
               required
             />
           </label>
-          <p className="hint">填写 HTTP API 频道地址，而非 WebUI。</p>
+          {invalidUrl ? (
+            <p id="address-hint" role="alert" className="hint" style={{ color: 'var(--red)' }}>
+              请输入完整的频道地址，例如 http://127.0.0.1:8091。请去掉用户名、密码和查询参数。
+            </p>
+          ) : (
+            <p id="address-hint" className="hint">
+              请填写 Anelf 的 HTTP API 频道地址。
+            </p>
+          )}
           <label>
             API Token
             <input
@@ -196,7 +218,12 @@ export function ConnectionForm({
           </button>
         </div>
       </form>
-      <ChannelGuide snapshot={snapshot} blocked={pending || dirty || conflict} run={run} />
+      <ChannelGuide
+        key={snapshot.settingsRevision}
+        snapshot={snapshot}
+        blocked={pending || dirty || conflict}
+        run={run}
+      />
     </section>
   );
 }
