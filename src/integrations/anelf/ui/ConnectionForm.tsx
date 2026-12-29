@@ -4,7 +4,8 @@ import type { ContextStatus } from '../../../contracts/channel';
 import type { ConnectionOverview } from '../contracts';
 import { ChannelGuide } from './ChannelGuide';
 import { defaultSkillName } from '../skill';
-import { validChannelAddress } from '../address';
+import { canonicalAddress, fieldError } from '../fields';
+import { Icon } from '../../../renderer/components/Icon';
 
 const contextLabels: Record<ContextStatus, string> = {
   syncing: '正在同步',
@@ -32,7 +33,10 @@ export function ConnectionForm({
   const [clearToken, setClearToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [invalidUrl, setInvalidUrl] = useState(false);
+  const [issue, setIssue] = useState<ReturnType<typeof fieldError>>();
+  const currentAddress = canonicalAddress(form.baseUrl);
+  const differentHost = currentAddress !== baseline.settings.baseUrl;
+  const hasToken = baseline.settings.hasToken && !differentHost;
   const dirty = Boolean(
     form.token ||
     clearToken ||
@@ -49,19 +53,37 @@ export function ConnectionForm({
     setBaseline(state);
     setForm({ ...state.settings, token: '' });
     setClearToken(false);
-    setInvalidUrl(false);
+    setIssue(undefined);
     setSaved(true);
   };
   useEffect(() => {
     if (!dirty && conflict)
       load({ settings: snapshot.settings, revision: snapshot.settingsRevision });
   }, [dirty, conflict, snapshot.settingsRevision, snapshot.settings]);
-  const update = (key: 'baseUrl' | 'token' | 'userId' | 'sessionId' | 'skillName', value: string) =>
+  const update = (
+    key: 'baseUrl' | 'token' | 'userId' | 'sessionId' | 'skillName',
+    value: string,
+  ) => {
+    if (issue?.field === key) setIssue(undefined);
+    if (key === 'token' || key === 'baseUrl') setClearToken(false);
     setForm((previous) => ({
       ...previous,
+      // A draft credential is scoped to the destination where it was entered.
+      token: key === 'baseUrl' && canonicalAddress(value) !== currentAddress ? '' : previous.token,
       [key]: value,
       shareContext: key === 'token' || key === 'skillName' ? previous.shareContext : false,
     }));
+  };
+  const fieldProps = (field: NonNullable<typeof issue>['field']) => ({
+    name: field,
+    'aria-invalid': issue?.field === field,
+    'aria-describedby': issue?.field === field ? 'connection-input-error' : undefined,
+  });
+  const warning = issue && (
+    <p id="connection-input-error" className="hint input-error" role="alert">
+      {issue.message}
+    </p>
+  );
   const context = connected && !conflict && snapshot.connection.context;
   return (
     <section>
@@ -78,12 +100,18 @@ export function ConnectionForm({
         </div>
       )}
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
-          if (!validChannelAddress(form.baseUrl.trim())) {
-            setInvalidUrl(true);
-            event.currentTarget.querySelector<HTMLInputElement>('[name="baseUrl"]')?.focus();
+          if (pending || conflict || snapshot.connection.busy || connected) return;
+          const problem = fieldError(form);
+          setIssue(problem);
+          if (problem) {
+            const input = event.currentTarget.elements.namedItem(problem.field) as HTMLInputElement;
+            const section = input.closest('details');
+            if (section) section.open = true;
+            input.focus({ preventScroll: true });
+            requestAnimationFrame(() => input.scrollIntoView({ block: 'center' }));
             return;
           }
           setSubmitting(true);
@@ -112,40 +140,46 @@ export function ConnectionForm({
             频道地址
             <input
               aria-label="频道地址"
-              name="baseUrl"
-              aria-invalid={invalidUrl}
-              aria-describedby="address-hint"
+              {...fieldProps('baseUrl')}
+              aria-describedby={
+                issue?.field === 'baseUrl' ? 'connection-input-error' : 'address-hint'
+              }
+              spellCheck={false}
+              autoComplete="off"
               value={form.baseUrl}
-              onChange={(event) => {
-                setInvalidUrl(false);
-                update('baseUrl', event.target.value);
-              }}
+              onChange={(event) => update('baseUrl', event.target.value)}
               placeholder="https://agent.example.com"
               required
             />
           </label>
-          {invalidUrl ? (
-            <p id="address-hint" role="alert" className="hint" style={{ color: 'var(--red)' }}>
-              请输入完整的频道地址，例如 http://127.0.0.1:8091。请去掉用户名、密码和查询参数。
-            </p>
+          {issue?.field === 'baseUrl' ? (
+            warning
           ) : (
             <p id="address-hint" className="hint">
-              请填写 Anelf 的 HTTP API 频道地址。
+              {baseline.settings.hasToken && differentHost
+                ? '地址已更改，原 Token 不会带到新频道。'
+                : '请填写 Anelf 的 HTTP API 频道地址。'}
             </p>
           )}
           <label>
             API Token
             <input
               aria-label="API Token"
+              {...fieldProps('token')}
               type="password"
               autoComplete="off"
               value={form.token}
               onChange={(event) => update('token', event.target.value)}
               placeholder={
-                snapshot.settings.hasToken ? '已保存，留空保留' : '频道配置中的 api_token'
+                clearToken
+                  ? '保存后清除，输入新值可替换'
+                  : hasToken
+                    ? '已保存，留空保留'
+                    : '频道配置中的 api_token'
               }
             />
           </label>
+          {issue?.field === 'token' && warning}
           <div className="context-choice">
             <label className="checkbox">
               <input
@@ -172,12 +206,15 @@ export function ConnectionForm({
             <summary>
               更多选项 <small>会话 · 技能 · 凭据</small>
             </summary>
-            {snapshot.settings.hasToken && (
+            {hasToken && (
               <label className="checkbox">
                 <input
                   type="checkbox"
                   checked={clearToken}
-                  onChange={(event) => setClearToken(event.target.checked)}
+                  onChange={(event) => {
+                    if (event.target.checked) update('token', '');
+                    setClearToken(event.target.checked);
+                  }}
                 />
                 清除已保存的 Token
               </label>
@@ -187,6 +224,8 @@ export function ConnectionForm({
                 用户标识
                 <input
                   aria-label="用户标识"
+                  {...fieldProps('userId')}
+                  spellCheck={false}
                   value={form.userId}
                   onChange={(event) => update('userId', event.target.value)}
                   required
@@ -196,56 +235,76 @@ export function ConnectionForm({
                 会话标识
                 <input
                   aria-label="会话标识"
+                  {...fieldProps('sessionId')}
+                  spellCheck={false}
                   value={form.sessionId}
                   onChange={(event) => update('sessionId', event.target.value)}
                   required
                 />
               </label>
             </div>
+            {(issue?.field === 'userId' || issue?.field === 'sessionId') && warning}
             <label>
               技能名称
               <input
                 aria-label="技能名称"
+                {...fieldProps('skillName')}
                 value={form.skillName}
                 onChange={(event) => update('skillName', event.target.value)}
                 placeholder={defaultSkillName}
                 maxLength={64}
-                pattern="\s*(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?)?\s*"
                 autoCapitalize="none"
                 spellCheck={false}
               />
             </label>
-            <p className="hint">留空使用 {defaultSkillName}。</p>
+            {issue?.field === 'skillName' ? (
+              warning
+            ) : (
+              <p className="hint">留空使用 {defaultSkillName}。</p>
+            )}
             <p className="hint">
               Token {snapshot.secureStorage ? '由系统加密保存' : '仅保留在本次运行内'}。
             </p>
           </details>
         </fieldset>
         {!pending && !connected && (saved || dirty) && (
-          <p className="hint" role="status">
+          <p className="hint connection-change" role="status">
             {dirty ? '有未保存的修改' : '配置已保存'}
+            {dirty && !conflict && (
+              <button type="button" onClick={() => load(baseline)}>
+                还原修改
+              </button>
+            )}
           </p>
         )}
         {snapshot.connection.busy && (
           <p className="hint">回复进行中，请先停止当前会话再修改连接。</p>
         )}
         <div className="button-row">
-          <button
-            className="primary connection-submit"
-            type="submit"
-            aria-busy={pending}
-            disabled={pending || snapshot.connection.busy || conflict || connected}
-          >
-            {pending
-              ? status === 'syncing'
-                ? '正在同步…'
-                : '正在连接…'
-              : connected
-                ? '已连接'
+          {connected && !pending && !conflict ? (
+            <button
+              type="button"
+              className="primary open-conversation"
+              onClick={() => window.embodied.showPanel('history')}
+            >
+              前往对话 <Icon name="right" />
+            </button>
+          ) : (
+            <button
+              className="primary connection-submit"
+              type="submit"
+              aria-busy={pending}
+              disabled={pending || snapshot.connection.busy || conflict || connected}
+            >
+              {pending
+                ? status === 'syncing'
+                  ? '正在同步…'
+                  : '正在连接…'
                 : !dirty && (status === 'error' || status === 'reconnecting')
                   ? '重试连接'
                   : '保存并连接'}
-          </button>
+            </button>
+          )}
           <button
             type="button"
             disabled={!pending && ['offline', 'error'].includes(status)}

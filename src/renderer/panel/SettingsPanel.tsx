@@ -39,9 +39,7 @@ export function SettingsPanel({
         <ConnectionForm active={active && source === 'anelf'} snapshot={snapshot} run={run} />
       </div>
       <div hidden={source !== 'mcp'}>
-        {active && source === 'mcp' && (
-          <McpPanel url={snapshot.apiUrl} token={snapshot.apiToken} run={run} />
-        )}
+        {active && source === 'mcp' && <McpPanel url={snapshot.apiUrl} run={run} />}
       </div>
       <details className="disclosure">
         <summary>应用与更新</summary>

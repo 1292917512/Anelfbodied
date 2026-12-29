@@ -60,6 +60,12 @@ export class AnelfClient extends EventEmitter {
   snapshot(): ConnectionState {
     return structuredClone(this.state);
   }
+  clearConversation(): void {
+    this.state.messages = [];
+    this.state.draft = '';
+    this.state.detail = '';
+    delete this.state.turnError;
+  }
   updateContext(interaction?: Interaction): void {
     this.context?.update(interaction);
   }
@@ -112,12 +118,17 @@ export class AnelfClient extends EventEmitter {
     signal?.throwIfAborted();
     await this.disconnect();
     signal?.throwIfAborted();
+    if (
+      (['baseUrl', 'userId', 'sessionId', 'token'] as const).some(
+        (key) => config[key] !== this.config?.[key],
+      )
+    )
+      this.clearConversation();
     this.config = config;
     this.stopped = false;
     this.messageStreams = undefined;
     this.state = {
       ...this.state,
-      messages: [],
       draft: '',
       busy: false,
       session: randomUUID(),

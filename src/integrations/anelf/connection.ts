@@ -19,6 +19,7 @@ interface SettingsStore {
 }
 interface Channel {
   snapshot(): ConnectionState;
+  clearConversation(): void;
   checkAccess(signal?: AbortSignal): Promise<AccessReport>;
   connect(config: ConnectionConfig, signal?: AbortSignal): Promise<void>;
   disconnect(): Promise<void>;
@@ -30,6 +31,7 @@ interface Channel {
 /** Serializes channel changes from the UI and authenticated control clients. */
 export class ConnectionService extends EventEmitter implements ConnectionControl {
   private currentRevision = randomUUID();
+  private conversation = this.currentRevision;
   private active?: AbortController;
   private finished = Promise.resolve();
   private closed = false;
@@ -42,6 +44,10 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
   }
   get revision(): string {
     return this.currentRevision;
+  }
+  /** Local draft lifetime. Unrelated skill and sharing edits keep the same conversation. */
+  get conversationKey(): string {
+    return this.conversation;
   }
   get updating(): boolean {
     return Boolean(this.active);
@@ -88,8 +94,14 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       if (!connect) await this.channel.disconnect();
       signal.throwIfAborted();
       this.settings.save(next);
-      const changed = JSON.stringify(previous) !== JSON.stringify(this.settings.get());
+      const saved = this.settings.get();
+      const changed = JSON.stringify(previous) !== JSON.stringify(saved);
       if (changed) this.currentRevision = randomUUID();
+      if (!sameTarget || previous.token !== saved.token) {
+        this.conversation = this.currentRevision;
+        // Drop stale rows before publishing the new address, including offline MCP edits.
+        this.channel.clearConversation();
+      }
       this.emit('state');
       if (connect && (changed || this.channel.snapshot().status !== 'online'))
         await this.connect(signal);

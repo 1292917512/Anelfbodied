@@ -1,23 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 
-export function McpPanel({
-  url,
-  token,
-  run,
-}: {
-  url: string;
-  token: string;
-  run(task: () => Promise<unknown>): void;
-}) {
-  const [reveal, setReveal] = useState(false);
+export function McpPanel({ url, run }: { url: string; run(task: () => Promise<unknown>): void }) {
+  const [token, setToken] = useState('');
+  const request = useRef(0);
+  const conceal = () => {
+    request.current++;
+    setToken('');
+  };
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     const reset = () => {
-      if (document.hidden) setReveal(false);
+      if (document.hidden) conceal();
     };
     document.addEventListener('visibilitychange', reset);
-    return () => document.removeEventListener('visibilitychange', reset);
+    window.addEventListener('blur', conceal);
+    return () => {
+      request.current++;
+      document.removeEventListener('visibilitychange', reset);
+      window.removeEventListener('blur', conceal);
+    };
   }, []);
   useEffect(() => {
     if (!copied) return;
@@ -28,7 +30,12 @@ export function McpPanel({
     <section className="mcp-view">
       <label>
         本机 MCP 地址
-        <input aria-label="本机 MCP 地址" readOnly value={`${url}/mcp`} />
+        <input
+          aria-label="本机 MCP 地址"
+          readOnly
+          onClick={(event) => event.currentTarget.select()}
+          value={`${url}/mcp`}
+        />
       </label>
       <p className="hint">复制的配置包含控制凭据，请只粘贴到可信的 Agent 客户端。</p>
       <button
@@ -46,24 +53,37 @@ export function McpPanel({
       <details
         className="disclosure mcp-details"
         onToggle={(e) => {
-          if (!e.currentTarget.open) setReveal(false);
+          if (!e.currentTarget.open) conceal();
         }}
       >
         <summary>连接详情</summary>
-        <label>
-          控制 Token
+        <div className="token-control">
+          <label htmlFor="local-mcp-token">控制 Token</label>
           <div className="secret">
             <input
-              aria-label="控制 Token"
-              type={reveal ? 'text' : 'password'}
+              id="local-mcp-token"
+              type={token ? 'text' : 'password'}
+              placeholder="仅在点击显示后读取"
+              autoComplete="off"
               readOnly
+              onClick={(event) => event.currentTarget.select()}
               value={token}
             />
-            <button aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
-              {reveal ? '隐藏' : '显示'}
+            <button
+              aria-pressed={!!token}
+              onClick={() => {
+                if (token) return conceal();
+                const version = ++request.current;
+                run(async () => {
+                  const value = await window.embodied.revealMcpToken();
+                  if (version === request.current && !document.hidden) setToken(value);
+                });
+              }}
+            >
+              {token ? '隐藏' : '显示'}
             </button>
           </div>
-        </label>
+        </div>
         <p className="hint">Streamable HTTP，仅允许本机访问。配置含控制凭据。</p>
         <dl className="mcp-tools">
           <dt>pet_capabilities</dt>

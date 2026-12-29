@@ -1,0 +1,28 @@
+import { validChannelAddress } from './address';
+
+export const userPattern = /^[^#\s]+$/;
+export const skillPattern = /^$|^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/;
+export function canonicalAddress(input: string) {
+  const address = input.trim();
+  return validChannelAddress(address) ? new URL(address).href.replace(/\/$/, '') : undefined;
+}
+
+type Fields = Record<'baseUrl' | 'token' | 'userId' | 'sessionId' | 'skillName', string>;
+export function fieldError(form: Fields): { field: keyof Fields; message: string } | undefined {
+  if (!validChannelAddress(form.baseUrl.trim()))
+    return {
+      field: 'baseUrl',
+      message: '请输入完整的频道地址，例如 http://127.0.0.1:8091。请去掉用户名、密码和查询参数。',
+    };
+  if (form.token.length > 4096)
+    return { field: 'token', message: 'Token 太长，请检查是否误贴了整段配置。' };
+  if (!userPattern.test(form.userId) || form.userId.length > 128)
+    return { field: 'userId', message: '用户标识需要 1 到 128 个字符，不能包含空格或 #。' };
+  if (!form.sessionId.trim() || form.sessionId.length > 128)
+    return { field: 'sessionId', message: '请输入 1 到 128 个字符的会话标识。' };
+  if (!skillPattern.test(form.skillName.trim()) || form.skillName.trim().length > 64)
+    return {
+      field: 'skillName',
+      message: '技能名可用小写字母、数字和下划线，中间可加短横线。留空使用默认技能。',
+    };
+}

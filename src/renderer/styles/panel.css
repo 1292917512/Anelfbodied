@@ -198,8 +198,57 @@
 }
 .connection-submit[aria-busy='true'] {
   opacity: 1;
-  background: #e4e9db;
-  color: #536445;
+  background: #e2f0ea;
+  color: #426f61;
+  border-color: var(--line);
+  cursor: progress;
+}
+.connection-submit[aria-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  margin-right: 7px;
+  animation: connection-spin 0.85s linear infinite;
+}
+@keyframes connection-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.settings-view .open-conversation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.open-conversation svg {
+  width: 15px;
+  height: 15px;
+  transition: translate 150ms var(--ease);
+}
+.open-conversation:hover svg {
+  translate: 2px;
+}
+.settings-view .input-error {
+  color: var(--red);
+}
+.connection-change {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.connection-change button {
+  font-size: 12px;
+  border: 0;
+  background: none;
+  padding: 4px 5px;
+  color: var(--green);
 }
 .sr-only {
   position: absolute;
@@ -358,6 +407,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  cursor: pointer;
 }
 .checkbox input {
   width: auto;
@@ -376,7 +426,11 @@
   margin: 0;
 }
 .settings-view .checkbox input {
-  accent-color: #527354;
+  accent-color: var(--green);
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  cursor: inherit;
 }
 .context-state {
   color: #885321;
@@ -473,8 +527,8 @@
 .secret button {
   flex-shrink: 0;
   white-space: nowrap;
-  margin-top: 7px;
-  font-size: 10px;
+  margin-top: 5px;
+  font-size: 12px;
 }
 
 .empty {

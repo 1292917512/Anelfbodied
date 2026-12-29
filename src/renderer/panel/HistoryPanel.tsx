@@ -131,6 +131,7 @@ export function HistoryPanel({
     if (!active) return;
     setSearching(false);
     setSearch('');
+    input.current?.focus({ preventScroll: true });
     latest();
     const observer = new ResizeObserver(() => {
       if (follow.current) latest();

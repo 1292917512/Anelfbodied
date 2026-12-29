@@ -221,9 +221,9 @@ async function start(): Promise<void> {
     receipts: journal.summaries(),
     settings: settings.view(),
     settingsRevision: connection.revision,
+    conversationKey: connection.conversationKey,
     connectionUpdating: connection.updating,
     apiUrl: local.url,
-    apiToken,
     appearance: {
       ...skins.snapshot(),
       skins: skins.snapshot().skins.map((skin) => behaviors.resolve(skin)),
@@ -240,6 +240,8 @@ async function start(): Promise<void> {
   const companion = () => ({
     ...anelf.live(),
     settingsRevision: connection.revision,
+    conversationKey: connection.conversationKey,
+    connectionUpdating: connection.updating,
     appearance: { ...currentAppearance(), revision: controller.models.snapshot()!.revision },
     active: controller.active,
   });
@@ -315,6 +317,7 @@ async function start(): Promise<void> {
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
   handle('app:check-access', () => connection.check());
+  handle('app:reveal-mcp-token', () => (panel.isVisible() ? apiToken : ''));
   handle('app:copy-mcp', () =>
     clipboard.writeText(
       JSON.stringify(mcpConfiguration({ url: local.url, token: apiToken }), null, 2),

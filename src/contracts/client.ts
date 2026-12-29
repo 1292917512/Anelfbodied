@@ -32,9 +32,9 @@ export interface Snapshot {
   receipts: PanelReceipt[];
   settings: SettingsView;
   settingsRevision: string;
+  conversationKey: string;
   connectionUpdating: boolean;
   apiUrl: string;
-  apiToken: string;
   secureStorage: boolean;
   appearance: Appearance;
   behaviors: BehaviorSettings;
@@ -49,6 +49,8 @@ export interface CompanionState extends Pick<
   'status' | 'detail' | 'draft' | 'busy' | 'turnError'
 > {
   settingsRevision?: string;
+  conversationKey?: string;
+  connectionUpdating?: boolean;
   turn?: string;
   replyPreview?: string;
   active: boolean;
@@ -61,6 +63,7 @@ export interface DesktopBridge {
   disconnect(): Promise<ConnectionOverview>;
   checkAccess(): Promise<AccessReport>;
   copyMcpConfiguration(): Promise<void>;
+  revealMcpToken(): Promise<string>;
   send(text: string, expectedRevision?: string): Promise<void>;
   stopTurn(session: string): Promise<void>;
   cancelBatch(id: string, session: string): Promise<void>;

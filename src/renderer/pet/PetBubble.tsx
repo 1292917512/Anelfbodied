@@ -34,11 +34,11 @@ export function PetBubble({
   const online = companion.status === 'online';
   const composing = open && !state.prompt;
   const thinking = companion.busy && !state.text && !state.prompt;
-  const canSend = !!draft.trim() && online && !companion.busy;
+  const canSend = !!draft.trim() && online && !companion.busy && !companion.connectionUpdating;
   useLayoutEffect(() => {
     setDraft('');
     setError('');
-  }, [companion.settingsRevision]);
+  }, [companion.conversationKey]);
   useEffect(() => setTurnError(companion.turnError ?? ''), [companion.turnError]);
   const alert = error || turnError;
   useEffect(() => {

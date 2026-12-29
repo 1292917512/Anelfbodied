@@ -13,6 +13,10 @@ class Channel extends EventEmitter {
   next: ConnectionState['status'] = 'online';
   busy = false;
   connections = 0;
+  resets = 0;
+  clearConversation() {
+    this.resets++;
+  }
   async checkAccess(): Promise<AccessReport> {
     return { status: 'unbound', skillName: 'my-skill', message: '请绑定 MCP 服务。' };
   }
@@ -74,6 +78,30 @@ describe('shared connection management', () => {
       expect((await service.configure(patch)).settings.shareContext).toBe(false);
     }
   });
+  it('keeps drafts for skill edits and drops old conversations on address, identity or credential changes', async () => {
+    const { service, channel } = fixture();
+    const initial = service.conversationKey;
+    await service.configure({ skillName: 'pet-control', connect: false });
+    await service.configure({ shareContext: true, connect: false });
+    expect(service.conversationKey).toBe(initial);
+    expect(channel.resets).toBe(0);
+    for (const patch of [
+      { baseUrl: 'https://new.example' },
+      { userId: 'new-user' },
+      { sessionId: 'new-session' },
+      { token: 'new-key' },
+      { clearToken: true },
+    ]) {
+      const old = service.conversationKey;
+      await service.configure({ ...patch, connect: false });
+      expect(service.conversationKey).not.toBe(old);
+      const next = service.conversationKey;
+      await service.configure({ ...patch, connect: false });
+      expect(service.conversationKey).toBe(next);
+    }
+    expect(channel.resets).toBe(5);
+  });
+
   it('reports the effective skill offline and checks only the saved channel when online', async () => {
     const { service } = fixture();
     expect(service.snapshot().effectiveSkill).toBe('anelfbodied-control');

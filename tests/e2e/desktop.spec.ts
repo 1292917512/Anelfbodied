@@ -2135,7 +2135,10 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     history!.setHeader('Content-Type', 'application/json');
     history!.end(JSON.stringify({ messages: [] }));
     await expect(panel.locator('.connection')).toHaveText('已连接');
-    await expect(panel.getByRole('button', { name: '已连接', exact: true })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '前往对话', exact: true })).toBeEnabled();
+    await panel.getByRole('button', { name: '前往对话' }).click();
+    await expect(panel.getByLabel('输入消息')).toBeFocused();
+    await panel.keyboard.press('Control+3');
     await expect(panel.getByRole('alert')).not.toBeVisible();
 
     stream!.end();
@@ -2431,10 +2434,27 @@ test('compact panel keeps edits, switches by shortcut and clears exposed credent
   await panel.getByRole('button', { name: '显示', exact: true }).click();
   const token = panel.getByLabel('控制 Token', { exact: true });
   await expect(token).toHaveAttribute('type', 'text');
+  expect(
+    await token.evaluate((element) => (element as HTMLInputElement).value.length),
+  ).toBeGreaterThan(0);
   await details.click();
   await details.click();
   await expect(token).toHaveAttribute('type', 'password');
+  await expect(token).toHaveValue('');
+  expect(await panel.evaluate(async () => 'apiToken' in (await window.embodied.snapshot()))).toBe(
+    false,
+  );
+  expect(
+    await pet.evaluate(async () =>
+      window.embodied.revealMcpToken().then(
+        () => false,
+        () => true,
+      ),
+    ),
+  ).toBe(true);
   await panel.keyboard.press('Control+1');
+  await expect(editor).toHaveValue('切到另一个页面也不要丢\n');
+  await panel.evaluate(() => window.embodied.configure({ connect: false, skillName: 'pet-x' }));
   await expect(editor).toHaveValue('切到另一个页面也不要丢\n');
   await panel.keyboard.press('Control+3');
   await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
@@ -2598,6 +2618,13 @@ test('panel composes, searches, copies and stops only the current channel reply'
     await expect(pet.getByLabel('回答桌宠')).toBeVisible({ timeout: 2500 });
     await expect(panel.getByText('这一轮已完成')).toBeVisible();
     await request('/v1/cancel', { id: 'urgent' });
+    await input.fill('旧会话的草稿');
+    await panel.evaluate(() => window.embodied.configure({ sessionId: 'other', connect: false }));
+    await expect(input).toHaveValue('');
+    await expect(panel.locator('.history-view .message')).toHaveCount(0);
+    expect(
+      await panel.evaluate(async () => (await window.embodied.snapshot()).connection.messages),
+    ).toEqual([]);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -2816,6 +2843,53 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('connection edits reveal invalid fields and make token changes and undo unambiguous', async () => {
+  await openSettings();
+  await panel.evaluate(() =>
+    window.embodied.configure({ connect: false, token: 'placeholder-only' }),
+  );
+  const details = panel.locator('.connection-advanced > summary');
+  const token = panel.getByLabel('API Token', { exact: true });
+  const user = panel.getByLabel('用户标识');
+  const session = panel.getByLabel('会话标识');
+  const skill = panel.getByLabel('技能名称', { exact: true });
+  const clear = panel.getByLabel('清除已保存的 Token');
+  const save = panel.getByRole('button', { name: '保存并连接' });
+  await expect(token).toHaveAttribute('placeholder', /留空保留/);
+  await details.click();
+  await clear.check();
+  await expect(token).toHaveAttribute('placeholder', /清除/);
+  await token.fill('draft');
+  await expect(clear).not.toBeChecked();
+  await panel.getByLabel('频道地址').fill('http://127.0.0.1:8003');
+  await expect(token).toHaveValue('');
+  await expect(clear).toHaveCount(0);
+  await expect(panel.getByText(/原 Token 不会带到新频道/)).toBeVisible();
+  await panel.getByRole('button', { name: '还原修改' }).click();
+  await expect(token).toHaveAttribute('placeholder', /留空保留/);
+  await user.fill('bad user');
+  await details.click();
+  await save.click();
+  await expect(user).toBeFocused();
+  await expect(user).toBeInViewport();
+  await expect(panel.getByRole('alert')).toContainText('用户标识');
+  await user.fill('user-id');
+  await session.fill('   ');
+  await save.click();
+  await expect(session).toBeFocused();
+  await session.fill('new-session');
+  await skill.fill('BAD_NAME');
+  await save.click();
+  await expect(skill).toBeFocused();
+  await expect(panel.getByRole('alert')).toContainText('技能名');
+  await panel.getByRole('button', { name: '还原修改' }).click();
+  await expect(skill).toHaveValue('');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  expect(
+    await panel.evaluate(async () => (await window.embodied.snapshot()).connection.status),
+  ).toBe('offline');
 });
 
 test('MCP configuration stays redacted, updates the UI and prevents stale form edits', async () => {

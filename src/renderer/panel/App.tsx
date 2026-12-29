@@ -179,11 +179,7 @@ export function App() {
       <HistoryPanel
         active={view === 'history'}
         request={historyRequest}
-        key={JSON.stringify([
-          snapshot.settings.baseUrl,
-          snapshot.settings.userId,
-          snapshot.settings.sessionId,
-        ])}
+        key={snapshot.conversationKey}
         snapshot={snapshot}
         connect={() => navigate('settings')}
         run={run}
