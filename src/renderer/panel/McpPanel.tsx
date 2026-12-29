@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Icon } from '../components/Icon';
 
 export function McpPanel({
   url,
@@ -11,13 +12,25 @@ export function McpPanel({
 }) {
   const [reveal, setReveal] = useState(false);
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    const reset = () => {
+      if (document.hidden) setReveal(false);
+    };
+    document.addEventListener('visibilitychange', reset);
+    return () => document.removeEventListener('visibilitychange', reset);
+  }, []);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
   return (
-    <section>
+    <section className="mcp-view">
       <label>
         本机 MCP 地址
         <input aria-label="本机 MCP 地址" readOnly value={`${url}/mcp`} />
       </label>
-      <p className="hint">将配置加入 Agent，即可发现动作、控制桌宠并取得回执。</p>
+      <p className="hint">复制的配置包含控制凭据，请只粘贴到可信的 Agent 客户端。</p>
       <button
         className="primary"
         onClick={() =>
@@ -27,9 +40,15 @@ export function McpPanel({
           })
         }
       >
+        <Icon name={copied ? 'check' : 'copy'} />
         {copied ? '已复制 MCP 配置' : '复制 MCP 配置'}
       </button>
-      <details className="disclosure mcp-details">
+      <details
+        className="disclosure mcp-details"
+        onToggle={(e) => {
+          if (!e.currentTarget.open) setReveal(false);
+        }}
+      >
         <summary>连接详情</summary>
         <label>
           控制 Token
@@ -40,7 +59,9 @@ export function McpPanel({
               readOnly
               value={token}
             />
-            <button onClick={() => setReveal(!reveal)}>{reveal ? '隐藏' : '显示'}</button>
+            <button aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
+              {reveal ? '隐藏' : '显示'}
+            </button>
           </div>
         </label>
         <p className="hint">Streamable HTTP，仅允许本机访问。配置含控制凭据。</p>

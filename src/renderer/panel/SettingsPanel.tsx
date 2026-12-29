@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Snapshot } from '../../contracts/client';
 import { UpdatePanel } from './UpdatePanel';
 import { ConnectionForm } from '../../integrations/anelf/ui/ConnectionForm';
@@ -6,27 +6,42 @@ import { McpPanel } from './McpPanel';
 
 export function SettingsPanel({
   snapshot,
+  active,
   run,
 }: {
   snapshot: Snapshot;
+  active: boolean;
   run(task: () => Promise<unknown>): void;
 }) {
   const [source, setSource] = useState<'anelf' | 'mcp'>('anelf');
+  useEffect(() => {
+    if (!active) setSource('anelf');
+  }, [active]);
   return (
     <div className="settings-view">
-      <div className="segmented" aria-label="连接方式">
-        <button className={source === 'anelf' ? 'selected' : ''} onClick={() => setSource('anelf')}>
+      <div className="segmented" role="group" aria-label="连接方式">
+        <button
+          aria-pressed={source === 'anelf'}
+          className={source === 'anelf' ? 'selected' : ''}
+          onClick={() => setSource('anelf')}
+        >
           Anelf 频道
         </button>
-        <button className={source === 'mcp' ? 'selected' : ''} onClick={() => setSource('mcp')}>
+        <button
+          aria-pressed={source === 'mcp'}
+          className={source === 'mcp' ? 'selected' : ''}
+          onClick={() => setSource('mcp')}
+        >
           MCP / 消息协议
         </button>
       </div>
       <div hidden={source !== 'anelf'}>
-        <ConnectionForm snapshot={snapshot} run={run} />
+        <ConnectionForm active={active && source === 'anelf'} snapshot={snapshot} run={run} />
       </div>
       <div hidden={source !== 'mcp'}>
-        <McpPanel url={snapshot.apiUrl} token={snapshot.apiToken} run={run} />
+        {active && source === 'mcp' && (
+          <McpPanel url={snapshot.apiUrl} token={snapshot.apiToken} run={run} />
+        )}
       </div>
       <details className="disclosure">
         <summary>应用与更新</summary>

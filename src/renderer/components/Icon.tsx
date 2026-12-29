@@ -1,5 +1,14 @@
 import type { CSSProperties } from 'react';
 const paths = {
+  copy: 'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1',
+  check: 'm4 12 5 5L20 6',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  down: 'M12 5v14m-6-6 6 6 6-6',
+  sparkle: 'M10 3c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8Zm9-1v5m-2.5-2.5h5M19 16v6m-3-3h6',
+  play: 'M7 4.5a.6.6 0 0 1 1-.5l12 7.5a.6.6 0 0 1 0 1L8 20a.6.6 0 0 1-1-.5Z',
+  reset: 'M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7',
+  right: 'm9 5 7 7-7 7',
+  volume: 'M3 9h4l5-4v14l-5-4H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
   history: 'M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7M12 7v5l3 2',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
   close: 'm6 6 12 12M6 18 18 6',

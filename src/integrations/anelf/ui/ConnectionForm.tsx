@@ -17,9 +17,11 @@ const contextLabels: Record<ContextStatus, string> = {
 
 export function ConnectionForm({
   snapshot,
+  active,
   run,
 }: {
   snapshot: Snapshot;
+  active: boolean;
   run(task: () => Promise<unknown>): void;
 }) {
   const [baseline, setBaseline] = useState({
@@ -164,7 +166,7 @@ export function ConnectionForm({
             )}
           </div>
           <p className="hint" id="context-hint">
-            同步形象能力、可见性、动作和近 15 秒的交互，不触发回复。
+            共享形象能力、可见性、动作及近 15 秒的交互。
           </p>
           <details className="disclosure connection-advanced">
             <summary>
@@ -257,12 +259,14 @@ export function ConnectionForm({
           </button>
         </div>
       </form>
-      <ChannelGuide
-        key={snapshot.settingsRevision}
-        snapshot={snapshot}
-        blocked={pending || dirty || conflict}
-        run={run}
-      />
+      {active && (
+        <ChannelGuide
+          key={snapshot.settingsRevision}
+          snapshot={snapshot}
+          blocked={pending || dirty || conflict}
+          run={run}
+        />
+      )}
     </section>
   );
 }

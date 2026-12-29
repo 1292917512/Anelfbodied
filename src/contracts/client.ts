@@ -44,6 +44,8 @@ export interface CompanionState extends Pick<
   ConnectionState,
   'status' | 'detail' | 'draft' | 'busy' | 'turnError'
 > {
+  settingsRevision?: string;
+  turn?: string;
   replyPreview?: string;
   active: boolean;
   appearance?: { skin: Skin; scale: number; revision: string };
@@ -55,7 +57,10 @@ export interface DesktopBridge {
   disconnect(): Promise<ConnectionOverview>;
   checkAccess(): Promise<AccessReport>;
   copyMcpConfiguration(): Promise<void>;
-  send(text: string): Promise<void>;
+  send(text: string, expectedRevision?: string): Promise<void>;
+  stopTurn(session: string): Promise<void>;
+  copyMessage(id: string, expectedRevision: string): Promise<void>;
+  onDraft(callback: (draft: string) => void): () => void;
   sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;
   stop(): Promise<void>;
   showPanel(view?: PanelView): void;

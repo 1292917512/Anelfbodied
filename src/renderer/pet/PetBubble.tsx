@@ -28,6 +28,11 @@ export function PetBubble({
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const [turnError, setTurnError] = useState('');
+  const sending = useRef(false);
+  useEffect(() => {
+    setDraft('');
+    setError('');
+  }, [companion.settingsRevision]);
   useEffect(() => setTurnError(companion.turnError ?? ''), [companion.turnError]);
   const alert = error || turnError;
   useEffect(() => {
@@ -52,12 +57,17 @@ export function PetBubble({
     }
   };
   const send = () => {
-    if (!draft.trim() || companion.status !== 'online' || companion.busy) return;
+    if (!draft.trim() || companion.status !== 'online' || companion.busy || sending.current) return;
     const text = draft;
+    sending.current = true;
     void run(async () => {
-      await window.embodied.send(text);
-      setDraft((previous) => (previous === text ? '' : previous));
-      close();
+      try {
+        await window.embodied.send(text, companion.settingsRevision);
+        setDraft((previous) => (previous === text ? '' : previous));
+        close();
+      } finally {
+        sending.current = false;
+      }
     });
   };
   const thinking = companion.busy && !state.text && !state.question;
@@ -67,8 +77,11 @@ export function PetBubble({
   const [showHistory, setShowHistory] = useState(false);
   const isReply = Boolean(state.text && state.text === companion.replyPreview);
   useLayoutEffect(() => {
+    // The draft clears before the final bubble arrives. Keep its reading position for this turn.
+    reading.current = { follow: true, top: 0, streamed: false };
+  }, [companion.turn]);
+  useLayoutEffect(() => {
     const node = stream.current;
-    if (thinking && !companion.draft) reading.current = { follow: true, top: 0, streamed: false };
     if (!node) return;
     reading.current.streamed = true;
     node.scrollTop = reading.current.follow ? node.scrollHeight : reading.current.top;
@@ -152,10 +165,17 @@ export function PetBubble({
               aria-label="回答桌宠"
               placeholder="或者告诉我你的想法…"
               value={response}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  (event.nativeEvent.isComposing || event.keyCode === 229)
+                )
+                  event.preventDefault();
+              }}
               onChange={(event) => setResponse(event.target.value)}
               maxLength={4000}
             />
-            <button type="submit" aria-label="确认回答">
+            <button type="submit" disabled={!response.trim()} aria-label="确认回答">
               <Icon name="arrow" />
             </button>
           </form>
@@ -184,7 +204,12 @@ export function PetBubble({
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    event.keyCode !== 229
+                  ) {
                     event.preventDefault();
                     send();
                   }

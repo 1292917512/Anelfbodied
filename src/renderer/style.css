@@ -1,4 +1,5 @@
 @import url('./theme.css');
 @import url('./styles/base.css');
 @import url('./styles/panel.css');
+@import url('./styles/conversation.css');
 @import url('./styles/pet.css');

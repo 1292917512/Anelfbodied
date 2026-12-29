@@ -233,22 +233,41 @@ async function start(): Promise<void> {
   });
   const companion = () => ({
     ...anelf.live(),
+    settingsRevision: connection.revision,
     appearance: { ...currentAppearance(), revision: controller.models.snapshot()!.revision },
     active: controller.active,
   });
   const publishCompanion = () => {
     if (!quitting && !pet.isDestroyed()) petContents.send('pet:state', companion());
   };
+  let watchingDraft = false;
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const publish = () => {
     if (quitting) return;
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
     if (!panel.isDestroyed() && panel.isVisible()) panelContents.send('app:state', snapshot());
     publishCompanion();
   };
   panel.on('show', publish);
+  panelContents.on('did-start-loading', () => {
+    watchingDraft = false;
+  });
+  pet.on('show', publishCompanion);
   controller.on('receipt', publish);
   pet.on('resize', publish);
   anelf.on('state', publish);
-  anelf.on('draft', publishCompanion);
+  // Coalesce streamed text without copying the model, settings or transcript.
+  anelf.on('draft', () => {
+    draftTimer ??= setTimeout(() => {
+      draftTimer = undefined;
+      if (quitting) return;
+      const { draft } = anelf.live();
+      if (!pet.isDestroyed() && pet.isVisible()) petContents.send('app:draft', draft);
+      if (watchingDraft && !panel.isDestroyed() && panel.isVisible())
+        panelContents.send('app:draft', draft);
+    }, 32);
+  });
   connection.on('state', publish);
   updater.on('state', publish);
   controller.models.on('change', publish);
@@ -294,21 +313,43 @@ async function start(): Promise<void> {
       JSON.stringify(mcpConfiguration({ url: local.url, token: apiToken }), null, 2),
     ),
   );
+  const checkTarget = (expected?: string) => {
+    if (connection.updating) throw new Error('请等待连接配置完成');
+    if (expected !== undefined && connection.revision !== expected)
+      throw new Error('频道配置已更新，请重新确认目标');
+  };
+  handle('app:copy-message', (input) => {
+    const { id, expectedRevision } = z
+      .object({ id: z.string(), expectedRevision: z.string() })
+      .strict()
+      .parse(input);
+    checkTarget(expectedRevision);
+    const line = anelf.snapshot().messages.find((message) => message.id === id);
+    if (!line) throw new Error('这条消息已不在当前对话中');
+    return clipboard.writeText(line.text);
+  });
+  handle('app:stop-turn', (input) => {
+    const current = anelf.snapshot();
+    if (current.busy && current.session === input) return anelf.stop();
+  });
   handle(
     'app:send',
     (input) => {
-      if (connection.updating) throw new Error('请等待连接配置完成');
-      return anelf.send(z.string().max(16000).parse(input));
+      const { text, expectedRevision } = z
+        .object({ text: z.string().max(16000), expectedRevision: z.string().optional() })
+        .strict()
+        .parse(input);
+      checkTarget(expectedRevision);
+      return anelf.send(text);
     },
     true,
   );
   handle('app:send-guide', (input) => {
-    if (connection.updating) throw new Error('请等待连接配置完成');
     const { includeToken, expectedRevision } = z
       .object({ includeToken: z.boolean(), expectedRevision: z.string() })
       .strict()
       .parse(input);
-    if (connection.revision !== expectedRevision) throw new Error('频道配置已更新，请重新确认目标');
+    checkTarget(expectedRevision);
     return anelf.sendGuide({ url: local.url, token: includeToken ? apiToken : '' });
   });
   handle('app:stop', stop, true);
@@ -350,6 +391,11 @@ async function start(): Promise<void> {
     ipcMain.on(name, (event, ...args: unknown[]) => {
       if (!quitting) action(event, ...args);
     });
+  listen('app:watch-draft', (event, enabled) => {
+    if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame) return;
+    watchingDraft = enabled === true;
+    if (watchingDraft && panel.isVisible()) panelContents.send('app:draft', anelf.live().draft);
+  });
   listen('app:show', (event, input: unknown) => {
     const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);
     if (!view.success) return;

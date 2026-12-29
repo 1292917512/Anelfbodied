@@ -10,7 +10,19 @@ const bridge: DesktopBridge = {
   disconnect: () => ipcRenderer.invoke('app:disconnect'),
   checkAccess: () => ipcRenderer.invoke('app:check-access'),
   copyMcpConfiguration: () => ipcRenderer.invoke('app:copy-mcp'),
-  send: (text) => ipcRenderer.invoke('app:send', text),
+  send: (text, expectedRevision) => ipcRenderer.invoke('app:send', { text, expectedRevision }),
+  stopTurn: (session) => ipcRenderer.invoke('app:stop-turn', session),
+  copyMessage: (id, expectedRevision) =>
+    ipcRenderer.invoke('app:copy-message', { id, expectedRevision }),
+  onDraft: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, draft: string) => callback(draft);
+    ipcRenderer.on('app:draft', handler);
+    ipcRenderer.send('app:watch-draft', true);
+    return () => {
+      ipcRenderer.removeListener('app:draft', handler);
+      if (!ipcRenderer.listenerCount('app:draft')) ipcRenderer.send('app:watch-draft', false);
+    };
+  },
   sendGuide: (options) => ipcRenderer.invoke('app:send-guide', options),
   stop: () => ipcRenderer.invoke('app:stop'),
   showPanel: (view = 'settings') => ipcRenderer.send('app:show', view),

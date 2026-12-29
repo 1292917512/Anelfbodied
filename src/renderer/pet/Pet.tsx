@@ -153,6 +153,9 @@ export function Pet() {
       runtime.dispatch(order);
     });
     const offState = window.embodied.onCompanion(setCompanion);
+    const offDraft = window.embodied.onDraft((draft) =>
+      setCompanion((previous) => (previous.draft === draft ? previous : { ...previous, draft })),
+    );
     void window.embodied.companion().then(setCompanion);
     window.embodied.ready();
     return () => {
@@ -162,6 +165,7 @@ export function Pet() {
       clearTimeout(noticeTimer.current);
       off();
       offState();
+      offDraft();
       runtime.dispose();
     };
   }, []);

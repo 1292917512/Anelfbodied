@@ -2045,6 +2045,175 @@ test('checks the active Anelf skill through the SDK and real local MCP without s
   }
 });
 
+test('compact panel keeps edits, switches by shortcut and clears exposed credentials', async () => {
+  await openSettings();
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.webContents.getURL().includes('view=pet'))!
+      .setSize(360, 460),
+  );
+  await expect(panel.getByRole('button', { name: '保存并连接' })).toBeInViewport({ ratio: 0.99 });
+  await panel.getByLabel('频道地址').fill('http://127.0.0.1:8099');
+  await panel.getByLabel('API Token').fill('unsaved-example');
+  await panel.keyboard.press('Control+1');
+  await expect(panel.locator('nav [aria-current=page]')).toHaveText('对话');
+  const editor = panel.getByLabel('输入消息');
+  await editor.fill('切到另一个页面也不要丢');
+  await editor.press('Shift+Enter');
+  await expect(editor).toHaveValue('切到另一个页面也不要丢\n');
+  await panel.getByRole('button', { name: '去连接' }).click();
+  await expect(panel.getByLabel('频道地址')).toHaveValue('http://127.0.0.1:8099');
+  await expect(panel.getByLabel('API Token')).toHaveValue('unsaved-example');
+  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  const details = panel.locator('.mcp-details summary');
+  await details.click();
+  await panel.getByRole('button', { name: '显示', exact: true }).click();
+  const token = panel.getByLabel('控制 Token', { exact: true });
+  await expect(token).toHaveAttribute('type', 'text');
+  await details.click();
+  await details.click();
+  await expect(token).toHaveAttribute('type', 'password');
+  await panel.keyboard.press('Control+1');
+  await expect(editor).toHaveValue('切到另一个页面也不要丢\n');
+  await panel.keyboard.press('Control+3');
+  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  await details.click();
+  await expect(token).toHaveAttribute('type', 'password');
+  await panel.evaluate(() =>
+    window.embodied.configure({ connect: false, sessionId: 'new-target' }),
+  );
+  await panel.keyboard.press('Control+1');
+  await expect(editor).toHaveValue('');
+  await panel.emulateMedia({ reducedMotion: 'reduce' });
+  await panel.keyboard.press('Control+4');
+  await expect(panel.locator('.appearance-view')).toBeVisible();
+  await expect
+    .poll(() =>
+      panel.evaluate(
+        () => document.getAnimations().filter((a) => a.playState === 'running').length,
+      ),
+    )
+    .toBe(0);
+});
+
+test('panel composes, searches, copies and stops only the current channel reply', async () => {
+  let live: ServerResponse | undefined;
+  const messages: string[] = [];
+  const stops: Record<string, unknown>[] = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      if (url.searchParams.has('message_id')) {
+        live = res;
+        res.setHeader('X-Anelf-Stream-Scope', 'message');
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(':connected\n\n');
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/sessions/history') {
+      res.end(
+        JSON.stringify({
+          messages: Array.from({ length: 30 }, (_, i) => ({
+            id: i + 1,
+            role: 'assistant',
+            content: '旧消息 ' + i,
+          })),
+        }),
+      );
+      return;
+    }
+    let raw = '';
+    for await (const chunk of req) raw += String(chunk);
+    if (url.pathname === '/api/chat') {
+      messages.push(JSON.parse(raw).message);
+      res.end('{"status":"accepted"}');
+    } else if (url.pathname === '/api/sessions/control') {
+      stops.push(JSON.parse(raw));
+      res.end('{"status":"idle"}');
+    } else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw new Error('Missing port');
+  try {
+    await openSettings();
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = async (value) => {
+        Reflect.set(globalThis, 'copiedLine', value);
+      };
+    });
+    await panel.evaluate(
+      (baseUrl) => window.embodied.configure({ baseUrl }),
+      'http://127.0.0.1:' + addr.port,
+    );
+    await panel.keyboard.press('Control+1');
+    const input = panel.getByLabel('输入消息');
+    const history = panel.locator('.history-scroll');
+    const bottom = () => history.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop < 2);
+    await expect.poll(bottom).toBe(true);
+    await input.fill('第一行');
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await input.press('Shift+Enter');
+    await input.pressSequentially('line 2');
+    expect(messages).toHaveLength(0);
+    await input.press('Enter');
+    await expect.poll(() => messages).toEqual(['第一行\nline 2']);
+    await expect(input).toHaveValue('');
+    await input.fill('下一条先写好');
+    await input.press('Enter');
+    await expect(input).toHaveValue('下一条先写好');
+    const frame = (data: object) => live!.write('data: ' + JSON.stringify(data) + '\n\n');
+    frame({ type: 'delta', turn_id: 'this-turn', delta: '正在分段发送' });
+    await expect(panel.locator('.message.draft')).toContainText('正在分段发送');
+    await history.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    const latest = panel.getByRole('button', { name: '回到最新' });
+    await expect(latest).toBeVisible();
+    frame({ type: 'delta', delta: '\n新的一行' });
+    await expect(panel.locator('.message.draft')).toContainText('新的一行');
+    expect(await history.evaluate((e) => e.scrollTop)).toBeLessThan(2);
+    await latest.click();
+    await expect.poll(bottom).toBe(true);
+    await expect(latest).not.toBeVisible();
+    await request(
+      '/v1/commands',
+      command('outside', [{ action: 'emote', name: 'happy', durationMs: 30000 }]),
+    );
+    await panel.getByRole('button', { name: '停止本轮回复' }).click();
+    await expect.poll(() => stops.length).toBe(1);
+    expect(stops[0]).toMatchObject({ action: 'stop', run_id: 'this-turn' });
+    await expect(panel.locator('.message.draft')).toHaveCount(0);
+    expect((await (await request('/v1/receipts/outside')).json()).status).toBe('running');
+    await request('/v1/cancel', { id: 'outside' });
+    await input.press('Control+f');
+    const find = panel.getByLabel('搜索当前对话');
+    await find.fill('LINE 2');
+    await expect(panel.locator('.message mark')).toHaveText('line 2');
+    await panel.getByRole('button', { name: '复制消息' }).click();
+    expect(await app.evaluate(() => Reflect.get(globalThis, 'copiedLine'))).toBe('第一行\nline 2');
+    await find.press('Escape');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('下一条先写好');
+    await input.press('Enter');
+    await expect.poll(() => messages.length).toBe(2);
+    frame({ type: 'delta', delta: '第二轮' });
+    await expect(panel.locator('.message.draft')).toContainText('第二轮');
+    frame({ type: 'reply', content: '第二轮完成' });
+    await expect(panel.locator('.message.draft')).toHaveCount(0);
+    await expect(panel.getByText('第二轮完成')).toHaveCount(1);
+    frame({ type: 'turn_end', reason: 'completed' });
+    await input.fill('多行草稿\n'.repeat(11));
+    await expect.poll(bottom).toBe(true);
+    await expect(latest).not.toBeVisible();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('message streams follow new text, keep a manual reading position and show a failed turn', async () => {
   let messageStream: ServerResponse | undefined;
   let sessionStream: ServerResponse | undefined;

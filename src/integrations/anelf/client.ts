@@ -72,6 +72,7 @@ export class AnelfClient extends EventEmitter {
       busy,
       turnError,
       replyPreview: latest?.id.startsWith('reply-') ? replyPreview(latest.text) : undefined,
+      turn: this.state.session,
     };
   }
   async checkAccess(signal?: AbortSignal): Promise<AccessReport> {
@@ -492,6 +493,7 @@ export class AnelfClient extends EventEmitter {
       return;
     }
     if (frame.type === 'reply' && typeof frame.content === 'string') {
+      if (turn) this.state.draft = '';
       this.reply(frame.content);
       return;
     }

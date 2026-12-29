@@ -1,55 +1,70 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Snapshot, PanelView } from '../../contracts/client';
 import { SettingsPanel } from './SettingsPanel';
 import { Receipts } from './Receipts';
 import { Icon } from '../components/Icon';
 import { AppearancePanel } from './AppearancePanel';
+import { HistoryPanel } from './HistoryPanel';
 import { applicationIcon } from '../../skins/builtin';
 import { productName } from '../../shared/product';
 import { connectionLabels } from '../connection-state';
 import { ConnectionStatus } from './ConnectionStatus';
 
+const pages = [
+  { id: 'history', icon: 'chat', short: '对话', label: '对话记录' },
+  { id: 'receipts', icon: 'history', short: '回执', label: '执行回执' },
+  { id: 'settings', icon: 'settings', short: '连接', label: '连接设置' },
+  { id: 'appearance', icon: 'skin', short: '形象', label: '更换形象' },
+] as const;
+
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [view, setView] = useState<PanelView>('settings');
   const [error, setError] = useState('');
-  const scroll = useRef<HTMLDivElement>(null);
-  const followLatest = useRef(true);
-  const lastMessage = snapshot?.connection.messages.at(-1);
-  useLayoutEffect(() => {
-    if (view !== 'history') {
-      followLatest.current = true;
-      return;
-    }
-    const host = scroll.current;
-    if (host && followLatest.current) host.scrollTop = host.scrollHeight;
-  }, [view, lastMessage?.id, lastMessage?.text, snapshot?.connection.messages.length]);
+  const [historyRequest, setHistoryRequest] = useState(0);
+  const nav = useRef<HTMLElement>(null);
+  const navigate = (next: PanelView) => {
+    setError('');
+    setView(next);
+    if (next === 'history') setHistoryRequest((n) => n + 1);
+  };
   useEffect(() => {
+    let changed = false;
     void window.embodied
       .snapshot()
-      .then(setSnapshot)
+      .then((initial) => {
+        if (!changed) setSnapshot(initial);
+      })
       .catch((error) => setError(String(error)));
-    const off = window.embodied.onState(setSnapshot);
-    const offView = window.embodied.onView((next) => {
-      if (next === 'history') {
-        followLatest.current = true;
-        const host = scroll.current;
-        if (host) host.scrollTop = host.scrollHeight;
-      }
-      setView(next);
+    const off = window.embodied.onState((next) => {
+      changed = true;
+      setSnapshot(next);
     });
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented)
-        window.embodied.hidePanel();
+    const offView = window.embodied.onView(navigate);
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
+      if (event.key === 'Escape') window.embodied.hidePanel();
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        /^[1-4]$/.test(event.key)
+      ) {
+        event.preventDefault();
+        const page = pages[Number(event.key) - 1]!;
+        navigate(page.id);
+        nav.current?.querySelector<HTMLButtonElement>('[data-page="' + page.id + '"]')?.focus();
+      }
     };
-    window.addEventListener('keydown', escape);
+    window.addEventListener('keydown', keyboard);
     return () => {
+      changed = true;
       off();
       offView();
-      window.removeEventListener('keydown', escape);
+      window.removeEventListener('keydown', keyboard);
     };
   }, []);
-  const run = (task: () => Promise<unknown>) => {
+  const run = useCallback((task: () => Promise<unknown>) => {
     setError('');
     void task().catch((error) =>
       setError(
@@ -58,77 +73,56 @@ export function App() {
           : String(error),
       ),
     );
-  };
+  }, []);
   if (!snapshot) return <main className="floating-shell loading">{error || '正在唤醒…'}</main>;
+  const { connection } = snapshot;
+  const settings = view === 'settings';
+  const activePage = pages.findIndex((page) => page.id === view);
   return (
-    <div className="floating-shell">
+    <div className="floating-shell" data-view={view}>
       <header className="float-header">
         <div className="companion-identity">
           <span className="header-skin">
-            <img src={`./${applicationIcon}`} alt="" />
+            <img src={'./' + applicationIcon} alt="" />
           </span>
-          <div>
-            <strong>{productName}</strong>
-            <span className={`connection ${snapshot.connection.status}`}>
-              <i />
-              {connectionLabels[snapshot.connection.status]}
-            </span>
-          </div>
+          <strong>{productName}</strong>
+          <span className={'connection ' + connection.status} role="status">
+            <i />
+            {connectionLabels[connection.status]}
+          </span>
         </div>
-        <div className="window-actions">
-          <button
-            className={`icon-button ${view === 'history' ? 'selected' : ''}`}
-            aria-label="对话记录"
-            title="对话记录"
-            onClick={() => setView('history')}
-          >
-            <Icon name="chat" />
-          </button>
-          <button
-            className={`icon-button ${view === 'receipts' ? 'selected' : ''}`}
-            aria-label="执行回执"
-            title="执行回执"
-            onClick={() => setView('receipts')}
-          >
-            <Icon name="history" />
-          </button>
-          <button
-            className={`icon-button ${view === 'settings' ? 'selected' : ''}`}
-            aria-label="连接设置"
-            title="连接设置"
-            onClick={() => setView('settings')}
-          >
-            <Icon name="settings" />
-          </button>
-          <button
-            className={`icon-button ${view === 'appearance' ? 'selected' : ''}`}
-            aria-label="更换形象"
-            title="更换形象"
-            onClick={() => setView('appearance')}
-          >
-            <Icon name="skin" />
-          </button>
-          <button
-            className="icon-button"
-            aria-label="收起浮层"
-            title="收起 · Esc"
-            onClick={() => window.embodied.hidePanel()}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
+        <button
+          className="icon-button close-panel"
+          aria-label="收起浮层"
+          title="收起 · Esc"
+          onClick={() => window.embodied.hidePanel()}
+        >
+          <Icon name="close" />
+        </button>
       </header>
-      <div className={view === 'settings' ? 'sr-only' : 'view-heading'}>
-        <h1>
-          {view === 'settings'
-            ? '连接'
-            : view === 'history'
-              ? '对话记录'
-              : view === 'appearance'
-                ? '我的形象'
-                : '动作足迹'}
-        </h1>
-      </div>
+      <nav ref={nav} className="window-actions" aria-label="桌宠面板">
+        {pages.map(({ id, icon, short, label }, index) => (
+          <button
+            key={id}
+            data-page={id}
+            aria-label={label}
+            aria-current={id === view ? 'page' : undefined}
+            aria-keyshortcuts={'Control+' + (index + 1)}
+            title={label + ' · Ctrl+' + (index + 1)}
+            onClick={() => navigate(id)}
+          >
+            <Icon name={icon} />
+            {short}
+            {id === 'history' && connection.busy && <i aria-label="回复中" />}
+          </button>
+        ))}
+        <span
+          className="nav-indicator"
+          aria-hidden="true"
+          style={{ transform: 'translateX(' + activePage * 100 + '%)' }}
+        />
+      </nav>
+      <h1 className="sr-only">{pages[activePage]!.label}</h1>
       {error && (
         <div role="alert" className="alert">
           <span>{error}</span>
@@ -137,22 +131,16 @@ export function App() {
           </button>
         </div>
       )}
-      {view === 'settings' &&
-        snapshot.connection.status !== 'offline' &&
-        (snapshot.connection.status !== 'online' || snapshot.connection.detail) && (
-          <ConnectionStatus connection={snapshot.connection} />
+      {settings &&
+        connection.status !== 'offline' &&
+        (connection.status !== 'online' || connection.detail) && (
+          <ConnectionStatus connection={connection} />
         )}
-      <div
-        className="detail-scroll"
-        ref={scroll}
-        onScroll={(event) => {
-          if (view === 'history') {
-            const host = event.currentTarget;
-            followLatest.current = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
-          }
-        }}
-      >
-        {view === 'appearance' ? (
+      <main hidden={!settings} className={settings ? 'detail-scroll' : undefined}>
+        <SettingsPanel active={settings} snapshot={snapshot} run={run} />
+      </main>
+      {view === 'appearance' && (
+        <main className="detail-scroll" key="appearance">
           <AppearancePanel
             appearance={snapshot.appearance}
             behaviors={snapshot.behaviors}
@@ -160,27 +148,25 @@ export function App() {
             viewport={snapshot.petViewport}
             run={run}
           />
-        ) : view === 'settings' ? (
-          <SettingsPanel snapshot={snapshot} run={run} />
-        ) : view === 'receipts' ? (
+        </main>
+      )}
+      {view === 'receipts' && (
+        <main className="detail-scroll" key="receipts">
           <Receipts receipts={snapshot.receipts} />
-        ) : (
-          <div className="history-view">
-            {!snapshot.connection.messages.length && (
-              <p className="empty">还没有对话。双击桌宠，说点什么吧。</p>
-            )}
-            {snapshot.connection.messages.map((line) => (
-              <div
-                className={`message ${line.role === 'user' ? 'user' : 'assistant'}`}
-                key={line.id}
-              >
-                <small>{line.role === 'user' ? '你' : '伙伴'}</small>
-                <p>{line.text}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+        </main>
+      )}
+      <HistoryPanel
+        active={view === 'history'}
+        request={historyRequest}
+        key={JSON.stringify([
+          snapshot.settings.baseUrl,
+          snapshot.settings.userId,
+          snapshot.settings.sessionId,
+        ])}
+        snapshot={snapshot}
+        connect={() => navigate('settings')}
+        run={run}
+      />
     </div>
   );
 }
