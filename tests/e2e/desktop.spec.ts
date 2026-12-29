@@ -19,6 +19,7 @@ import type { AccessReport, ConnectionOverview } from '../../src/integrations/an
 import type { ModelCapabilities } from '../../src/protocol/model';
 import type { HitRegion, PointerUpdate } from '../../src/shared/hit-region';
 import { regionBounds } from '../../src/shared/hit-region';
+import { meterSignal, voiceFixture } from './model-fixture';
 
 const require = createRequire(import.meta.url);
 let app: ElectronApplication, panel: Page, pet: Page;
@@ -408,24 +409,7 @@ test('Live2D meters only authored model sound and releases the analyser on cance
     'No LipSync parameter',
   );
   await cp(original!, source, { recursive: true });
-  // A short, non-musical PCM test signal in a disposable copy. All Electron tests run muted.
-  const rate = 16000,
-    bytes = 2 * rate * 4;
-  const wav = Buffer.alloc(bytes + 44);
-  wav.write('RIFF');
-  wav.writeUInt32LE(bytes + 36, 4);
-  wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(rate, 24);
-  wav.writeUInt32LE(rate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(bytes, 40);
-  for (let i = 0; i < bytes / 2; i++) wav.writeInt16LE(i % 19 === 0 ? 12000 : 0, 44 + 2 * i);
-  await writeFile(join(source, 'meter-test.wav'), wav);
+  await writeFile(join(source, 'meter-test.wav'), meterSignal());
   model.FileReferences.Motions = { Meter: [{ Sound: 'meter-test.wav', Text: '测试音频' }] };
   await writeFile(join(source, file!), JSON.stringify(model));
   await app.evaluate(({ dialog }, directory) => {
@@ -742,9 +726,20 @@ test('Live2D discovers actions, renders real Cubism, cancels and fences skin cha
     await client.close();
   }
 });
-test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplicates Steam entries', async () => {
-  test.skip(!process.env.EMBODIED_WPK_FIXTURE, 'Set EMBODIED_WPK_FIXTURE to a local ViewerEX WPK');
+test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplicates entries', async () => {
+  const wpk = process.env.EMBODIED_WPK_FIXTURE;
+  const runtime = process.env.EMBODIED_LIVE2D_FIXTURE;
+  test.skip(!wpk && !runtime, 'Set a local ViewerEX WPK or a local Cubism runtime');
   test.setTimeout(90000);
+  const fixture = wpk
+    ? { path: wpk, title: '丛雨', voice: 'motion/Tapface/0', actions: 19 }
+    : await voiceFixture(runtime!);
+  test
+    .info()
+    .annotations.push({
+      type: 'source',
+      description: wpk ? 'External WPK' : 'Temporary WPK from local Cubism runtime',
+    });
   await openSettings();
   await panel.getByRole('button', { name: '更换形象', exact: true }).click();
   await panel.locator('.skin-chooser > summary').click();
@@ -758,21 +753,22 @@ test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplic
     );
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
-  }, process.env.EMBODIED_WPK_FIXTURE!);
+  }, fixture.path);
   await panel.getByRole('button', { name: '添加模型文件' }).click();
   await expect(panel.getByRole('button', { name: '添加模型文件' })).toBeEnabled();
   const state = await panel.evaluate(() => window.embodied.modelLibrary({ action: 'list' }));
-  const entry = state.models.find((model) => model.name.includes('丛雨'))!;
+  const entry = state.models.find((model) => model.name.includes(fixture.title))!;
   expect(entry).toBeDefined();
   expect(entry.format).toBe('WPK');
   expect(state.models.filter((item) => item.id === entry.id)).toHaveLength(1);
-  await panel.getByLabel('搜索模型库').fill('丛雨');
+  await panel.getByLabel('搜索模型库').fill(fixture.title);
   await panel.locator('.library-model').getByRole('button', { name: '使用', exact: true }).click();
   await expect
     .poll(async () => (await (await request('/v1/capabilities')).json()).model, { timeout: 25000 })
     .toMatchObject({ type: 'live2d', status: 'ready' });
   const model = (await (await request('/v1/capabilities')).json()).model as ModelCapabilities;
-  expect(model.actions).toHaveLength(19);
+  expect(model.actions).toHaveLength(fixture.actions);
+  expect(model.actions.find((action) => action.name === fixture.voice)?.hasAudio).toBe(true);
   expect(await readdir(join(data, 'skins', model.skinId))).toEqual(['source.json']);
   await panel.screenshot({ path: 'test-results/viewerex-library.png' });
   await pet.screenshot({ path: 'test-results/viewerex-pet.png' });
@@ -799,7 +795,7 @@ test('ViewerEX library uses WPK in memory, keeps voice cancellation and deduplic
   const client = await connectMcp();
   const action = {
     action: 'perform',
-    name: 'motion/Tapface/0',
+    name: fixture.voice,
     revision: model.revision,
     durationMs: 10000,
   };
