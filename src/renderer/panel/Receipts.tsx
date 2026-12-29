@@ -44,6 +44,7 @@ function formatDate(value: number) {
 }
 const descriptions: Record<string, string> = {
   'Question timed out without an answer': '等待回答超时，没有收到用户输入。',
+  'Question dismissed by user': '用户取消了提问，未提交回答。',
   'User moved the pet': '用户拖动了桌宠，已停止当前动作。',
   'Command expired in queue': '等待时间超过了这批动作的有效期。',
   'Command deadline exceeded': '执行时间超过了这批动作的有效期。',

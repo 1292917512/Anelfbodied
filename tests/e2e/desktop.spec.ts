@@ -1528,6 +1528,48 @@ test('stdio MCP shares the running desktop instance', async () => {
   }
 });
 
+test('declining a question never sends a draft or cancels independent queued work', async () => {
+  const client = await connectMcp();
+  try {
+    const ask = { action: 'ask', question: '继续这组操作吗？', options: ['继续', '稍后'] };
+    const pending = client.callTool({
+      name: 'pet_execute',
+      arguments: { id: 'dismiss-ask', commands: [ask, { action: 'say', text: '不该执行' }] },
+    });
+    const entry = pet.getByLabel('回答桌宠');
+    await entry.fill('尚未提交的回复');
+    await request('/v1/commands', command('next-question', [ask]));
+    await entry.press('Escape');
+    const confirm = pet.getByRole('button', { name: '确认取消', exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(pet.getByRole('timer')).toBeVisible();
+    await pet.screenshot({
+      path: 'test-results/question-decline.png',
+      clip: (await pet.locator('.pet-bubble').boundingBox())!,
+    });
+    await pet.getByRole('button', { name: '继续回答' }).click();
+    await expect(entry).toBeFocused();
+    await expect(entry).toHaveValue('尚未提交的回复');
+    await pet.getByRole('button', { name: '取消提问', exact: true }).click();
+    await confirm.click();
+    const { structuredContent } = await pending;
+    expect(structuredContent).toMatchObject({
+      status: 'cancelled',
+      completed: 0,
+      results: [{ outcome: 'cancelled', detail: 'Question dismissed by user' }],
+    });
+    expect(JSON.stringify(structuredContent)).not.toContain('尚未提交');
+    await expect(entry).toHaveValue('');
+    await pet.getByRole('button', { name: '继续', exact: true }).click();
+    await expect
+      .poll(async () => await (await request('/v1/receipts/next-question')).json())
+      .toMatchObject({ status: 'completed', results: [{ answer: '继续' }] });
+    expect(await readFile(join(data, 'receipts.json'), 'utf8')).not.toContain('尚未提交');
+  } finally {
+    await client.close();
+  }
+});
+
 test('questions keep the answer visible, jump to choices, and isolate identical prompts', async () => {
   const client = await connectMcp();
   try {

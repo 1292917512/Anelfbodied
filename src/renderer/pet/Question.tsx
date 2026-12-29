@@ -31,13 +31,21 @@ export function Question({
   question,
   options,
   answer,
+  decline,
 }: {
   prompt: NonNullable<PetState['prompt']>;
   question: string;
   options: string[];
   answer(id: string, text: string): void;
+  decline(id: string): void;
 }) {
   const [response, setResponse] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const resume = () => {
+    setConfirming(false);
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  };
   const body = useRef<HTMLDivElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -58,11 +66,20 @@ export function Question({
     if (response.trim()) answer(prompt.id, response);
   };
   return (
-    <>
+    <div
+      className="question-content"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229)
+          return;
+        event.preventDefault();
+        if (confirming) resume();
+        else setConfirming(true);
+      }}
+    >
       <div className="question-header">
         <Icon name="chat" />
-        <span>等你回答</span>
-        {below && (
+        <span>{confirming ? '取消这次提问？' : '等你回答'}</span>
+        {below && !confirming && (
           <button
             className="jump-choices"
             onClick={() => {
@@ -78,8 +95,38 @@ export function Question({
           </button>
         )}
         <Countdown deadline={prompt.deadline} />
+        {!confirming && (
+          <button
+            type="button"
+            className="icon-button dismiss-question"
+            aria-label="取消提问"
+            title="取消提问 · Esc"
+            onClick={() => setConfirming(true)}
+          >
+            <Icon name="close" />
+          </button>
+        )}
       </div>
-      <div className="question-body" ref={body} role="group" aria-label="问题与选项">
+      {confirming && (
+        <div className="question-confirm" role="group" aria-label="确认取消提问">
+          <p>不会提交回答。本组剩余动作将停止，其他任务不受影响。</p>
+          <div className="button-row">
+            <button autoFocus type="button" onClick={resume}>
+              继续回答
+            </button>
+            <button type="button" className="danger" onClick={() => decline(prompt.id)}>
+              确认取消
+            </button>
+          </div>
+        </div>
+      )}
+      <div
+        hidden={confirming}
+        className="question-body"
+        ref={body}
+        role="group"
+        aria-label="问题与选项"
+      >
         <p className="bubble-text" dir="auto" aria-live="polite">
           {question}
         </p>
@@ -94,6 +141,7 @@ export function Question({
         )}
       </div>
       <form
+        hidden={confirming}
         className="bubble-answer"
         onSubmit={(event) => {
           event.preventDefault();
@@ -101,6 +149,7 @@ export function Question({
         }}
       >
         <textarea
+          ref={input}
           aria-label="回答桌宠"
           rows={1}
           placeholder={options.length ? '也可以自己回答…' : '写下你的回答…'}
@@ -120,6 +169,6 @@ export function Question({
           <Icon name="arrow" />
         </button>
       </form>
-    </>
+    </div>
   );
 }

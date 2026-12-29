@@ -285,6 +285,7 @@ export function Pet() {
           open={typing}
           close={close}
           answer={(id, text) => engine.current?.answer(id, text)}
+          decline={(id) => engine.current?.decline(id)}
           connect={() => openPanel('settings')}
           history={() => openPanel('history')}
           placement={bubblePlacement(size, visible, { x, y, width: diameter, height: diameter })}

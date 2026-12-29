@@ -46,6 +46,10 @@ export class PetEngine {
     if (this.state.prompt?.id === id && this.current?.id === id && text.trim())
       this.current?.finish({ outcome: 'completed', answer: text.slice(0, 4000) });
   }
+  decline(id: string): void {
+    if (this.state.prompt?.id === id && this.current?.id === id)
+      this.current.finish({ outcome: 'cancelled', detail: 'Question dismissed by user' });
+  }
   move(placement: PetPlacement): void {
     this.current?.finish({ outcome: 'cancelled', detail: 'User moved the pet' });
     this.place(placement);

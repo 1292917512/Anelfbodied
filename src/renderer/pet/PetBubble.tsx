@@ -12,6 +12,7 @@ export function PetBubble({
   open,
   close,
   answer,
+  decline,
   connect,
   history,
   placement,
@@ -21,6 +22,7 @@ export function PetBubble({
   open: boolean;
   close(): void;
   answer(id: string, text: string): void;
+  decline(id: string): void;
   connect(): void;
   history(): void;
   placement: CSSProperties;
@@ -232,6 +234,7 @@ export function PetBubble({
           question={state.question}
           options={state.options}
           answer={answer}
+          decline={decline}
         />
       ) : (
         composing && (
