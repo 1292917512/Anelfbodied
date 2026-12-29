@@ -18,15 +18,19 @@
   animation: wheel-in 185ms var(--ease) both;
 }
 .pet-wheel::before {
-  background: linear-gradient(140deg, #f8fdfffa, #edf7f1f7 78%);
-  border: 1px solid #faffff;
+  background: linear-gradient(
+    140deg,
+    light-dark(#f8fdfffa, #192b30fb),
+    light-dark(#edf7f1f7, #152621fb) 78%
+  );
+  border: 1px solid light-dark(#faffff, #475e56);
   box-shadow:
-    0 4px 14px #16393626,
+    0 4px 14px light-dark(#16393626, #0006),
     inset 0 0 0 1px #aacabe4d;
 }
 .wheel-orbit {
   inset: 15.8%;
-  border: 1px solid #bddad0;
+  border: 1px solid light-dark(#bddad0, #36554d);
 }
 .pet-wheel button {
   position: absolute;
@@ -40,13 +44,13 @@
   align-items: center;
   justify-content: center;
   gap: 1.6cqw;
-  background: #fff;
-  border: 1px solid #d4e6e0;
+  background: var(--paper);
+  border: 1px solid var(--line);
   box-shadow: 0 2px 5px #284e4510;
   font-size: 5cqw;
   font-weight: 550;
   line-height: 1.25;
-  color: #30584e;
+  color: light-dark(#30584e, #cce7de);
   transition:
     background-color 150ms,
     border-color 150ms,
@@ -59,38 +63,38 @@
   height: 8cqw;
 }
 .pet-wheel .wheel-chat {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--green);
   border-color: var(--green);
 }
 .pet-wheel .wheel-touch svg {
-  color: #b66470;
-  fill: #ffe8ec;
+  color: light-dark(#b66470, #ffacbc);
+  fill: light-dark(#ffe8ec, #754657);
 }
 .pet-wheel button:enabled:is(:hover, :focus-visible) {
-  background: #e4f4ed;
-  border-color: #a1cdbb;
+  background: var(--hover);
+  border-color: var(--control-edge);
   box-shadow: 0 3px 9px #2347351a;
   scale: 1.055;
 }
 .pet-wheel .wheel-chat:enabled:is(:hover, :focus-visible) {
-  background: #175845;
-  border-color: #175845;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .pet-wheel .wheel-stop {
   color: var(--red);
-  border-color: #efd3ca;
+  border-color: light-dark(#efd3ca, #775149);
 }
 .pet-wheel .wheel-stop:disabled {
-  color: #647a73;
-  background: #f6faf9;
+  color: var(--muted);
+  background: var(--canvas);
   border-color: var(--line);
   box-shadow: none;
   opacity: 0.72;
 }
 .pet-wheel .wheel-stop:enabled:is(:hover, :focus-visible) {
-  background: #fff1ee;
-  border-color: #e5ae9f;
+  background: var(--danger-soft);
+  border-color: light-dark(#e5ae9f, #ba7864);
 }
 .pet-wheel .wheel-stop svg {
   fill: currentColor;
@@ -104,7 +108,7 @@
   width: 24%;
   height: 24%;
   gap: 0.4cqw;
-  background: #dfeee9;
+  background: var(--soft);
   border-color: transparent;
   box-shadow: none;
   font-size: 4.6cqw;

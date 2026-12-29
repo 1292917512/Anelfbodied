@@ -1,11 +1,25 @@
-:root {
-  --canvas: #f5f7f5;
-  --paper: #fff;
-  --ink: #223c39;
-  --muted: #596f6a;
-  --green: #276957;
-  --line: #dce6e1;
-  --soft: #e6f2ec;
-  --red: #a74632;
+/* Keep Electron's transparent canvas independent of the controls. The palette
+   must resolve on the same element as color-scheme in the bundled CSS. */
+body {
+  color-scheme: light dark;
+  --canvas: light-dark(#f8fbfa, #162120);
+  --paper: light-dark(#fff, #21312f);
+  --ink: light-dark(#223c39, #e6f2ee);
+  --muted: light-dark(#536a65, #aec5bf);
+  --green: light-dark(#276957, #8adbc1);
+  --on-accent: light-dark(#fff, #0d2b24);
+  --accent-hover: light-dark(#185745, #a6ecd3);
+  --line: light-dark(#dce6e1, #3c514c);
+  --control-edge: light-dark(#a9c3b9, #63877d);
+  --focus: light-dark(#35816f, #80d4b8);
+  --faint: light-dark(#e9efec, #0f1a19);
+  --soft: light-dark(#e6f2ec, #253f39);
+  --hover: light-dark(#edf5f0, #314b44);
+  --red: light-dark(#a23f2c, #ffaf99);
+  --danger-soft: light-dark(#ffede9, #492e2b);
+  --warning: light-dark(#805020, #f7c888);
+  --warning-soft: light-dark(#fff6e4, #3d3222);
+  --warning-edge: light-dark(#dfc99c, #735936);
+  --scroll: light-dark(#b1c6bd, #49645d);
   --ease: cubic-bezier(0.22, 0.85, 0.26, 1);
 }

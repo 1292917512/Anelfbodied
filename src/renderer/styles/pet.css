@@ -91,7 +91,7 @@
   max-width: 160px;
   text-align: center;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--paper);
   box-shadow: 0 2px 8px #1a353023;
   border-radius: 14px;
   padding: 7px 12px;
@@ -110,11 +110,11 @@
   z-index: 3;
   padding: 12px 14px;
   border-radius: 19px;
-  background: linear-gradient(155deg, #fafffd, #fff 75%);
+  background: linear-gradient(155deg, light-dark(#fafffd, #263c36), var(--paper) 75%);
   box-shadow:
-    0 4px 12px #16332f24,
+    0 4px 12px light-dark(#16332f24, #0007),
     0 1px 2px #1339300f;
-  border: 1px solid #d2e4df;
+  border: 1px solid light-dark(#d2e4df, #4c695f);
   font-size: 13px;
   line-height: 1.65;
   animation: hint-in 180ms var(--ease);
@@ -122,7 +122,7 @@
 .pet-bubble,
 .pet-bubble :is(.bubble-text, .question-body, textarea, .bubble-note, .bubble-error) {
   scrollbar-width: thin;
-  scrollbar-color: #bccfc6 transparent;
+  scrollbar-color: var(--scroll) transparent;
 }
 .pet-bubble p {
   margin: 0;
@@ -163,7 +163,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #2c9771;
+  background: light-dark(#2c9771, #82d6b8);
 }
 .bubble-tools .typing-dots {
   box-shadow: none;
@@ -183,7 +183,7 @@
   padding: 5px;
 }
 .pet-bubble .stop-reply:enabled:hover {
-  background: #fbdbd1;
+  background: light-dark(#fbdbd1, #5e352d);
   color: var(--red);
 }
 .bubble-tools svg,
@@ -198,7 +198,7 @@
   overflow: auto;
 }
 .bubble-text.draft {
-  color: #335950;
+  color: light-dark(#335950, #c9e9dd);
 }
 .pet-bubble .bubble-history {
   align-self: end;
@@ -217,13 +217,13 @@
   margin: 0 -5px -3px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--paper);
   transition:
     border-color 150ms,
     box-shadow 150ms;
 }
 .pet-bubble form:focus-within {
-  border-color: #53a58c;
+  border-color: var(--focus);
   box-shadow: 0 0 0 3px #397d6410;
 }
 .pet-bubble textarea {
@@ -239,9 +239,6 @@
   caret-color: var(--green);
   outline: 0;
 }
-.pet-bubble textarea::placeholder {
-  color: #657970;
-}
 .pet-bubble form button {
   width: 30px;
   height: 30px;
@@ -251,15 +248,15 @@
   background: var(--green);
   border: 0;
   border-radius: 10px;
-  color: white;
+  color: var(--on-accent);
   flex-shrink: 0;
 }
 .pet-bubble form button:enabled:hover {
-  background: #185745;
+  background: var(--accent-hover);
 }
 .pet-bubble form button:disabled {
-  background: #e4ede8;
-  color: #698378;
+  background: var(--faint);
+  color: var(--muted);
   opacity: 1;
 }
 .pet-bubble .bubble-connect {
@@ -272,7 +269,7 @@
   margin-left: -5px;
 }
 .pet-bubble .bubble-connect:enabled:hover {
-  background: #d8eee4;
+  background: var(--hover);
 }
 .bubble-error,
 .bubble-note {
@@ -315,7 +312,7 @@
 }
 .pet-bubble .dismiss-question:hover {
   color: var(--red);
-  background: #fff1ee;
+  background: var(--danger-soft);
 }
 .question-header {
   min-height: 24px;
@@ -371,13 +368,13 @@
   overflow-wrap: anywhere;
   line-height: 1.6;
   text-align: start;
-  background: #eef7f3;
-  color: #225945;
-  border-color: #d3e8de;
+  background: light-dark(#eef7f3, #223d36);
+  color: var(--green);
+  border-color: light-dark(#d3e8de, #42655a);
 }
 .pet-bubble .choices button:enabled:hover {
-  background: #ddf0e7;
-  border-color: #90c1ae;
+  background: var(--hover);
+  border-color: var(--control-edge);
 }
 @keyframes hint-in {
   from {

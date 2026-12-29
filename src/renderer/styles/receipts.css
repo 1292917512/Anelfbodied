@@ -9,7 +9,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  box-shadow: 0 -14px 0 #f8fbfa;
+  box-shadow: 0 -14px 0 var(--canvas);
 }
 .receipt-filter button {
   display: flex;
@@ -34,7 +34,7 @@
   overflow-wrap: anywhere;
 }
 .receipt:hover {
-  border-color: #afc8be;
+  border-color: var(--control-edge);
 }
 .receipt summary {
   display: block;
@@ -90,16 +90,16 @@
 .status-pill.failed,
 .status-pill.unknown {
   color: var(--red);
-  background: #fff0ec;
+  background: var(--danger-soft);
 }
 .status-pill.cancelled {
-  color: #5e6771;
-  background: #f0f3f6;
+  color: light-dark(#5e6771, #becad6);
+  background: light-dark(#f0f3f6, #303d45);
 }
 .status-pill.running,
 .status-pill.accepted {
-  background: #eaf1ff;
-  color: #345e89;
+  background: light-dark(#eaf1ff, #243d54);
+  color: light-dark(#345e89, #a5d1fe);
 }
 .receipt-progress {
   margin-top: 10px;
@@ -110,17 +110,17 @@
   border-radius: 4px;
   flex: 1;
   height: 4px;
-  background: #e2e9e5;
+  background: var(--line);
 }
 .receipt-progress i[data-outcome='completed'] {
-  background: #419376;
+  background: light-dark(#419376, #70c2a5);
 }
 .receipt-progress i[data-outcome='running'] {
-  background: #5d88b5;
+  background: light-dark(#5d88b5, #76ade5);
   animation: pulse-opacity 1.25s ease-in-out infinite;
 }
 .receipt-progress i:is([data-outcome='failed'], [data-outcome='unknown']) {
-  background: #c3654e;
+  background: light-dark(#c3654e, #e68f7a);
 }
 .receipt-reason {
   display: block;
@@ -145,7 +145,7 @@
 .receipt .result {
   white-space: pre-wrap;
   margin-top: 5px;
-  background: #f2f6f4;
+  background: light-dark(#f2f6f4, #152423);
   padding: 7px 10px;
   border-radius: 8px;
 }

@@ -34,14 +34,19 @@
   position: absolute;
   bottom: 0;
   font-size: 11px;
-  background: #fff9;
+  background: light-dark(#ffffffdf, #162120e3);
   border-radius: 8px;
   padding: 2px 6px;
 }
 .model-placeholder {
   border-radius: 50%;
-  background: radial-gradient(circle, #edf0e6 0, #f4f5ed99 55%, transparent 72%);
-  color: #8a9878;
+  background: radial-gradient(
+    circle,
+    light-dark(#edf0e6, #1a2927) 0,
+    light-dark(#f4f5ed99, #132925aa) 55%,
+    transparent 72%
+  );
+  color: var(--muted);
 }
 .model-placeholder-symbol {
   font-size: 38px;
@@ -74,10 +79,10 @@
   }
 }
 .model-type-mark {
-  font-size: 9px;
-  color: #637c73;
+  font-size: 10px;
+  color: var(--muted);
   border-radius: 8px;
-  background: #e3ece8;
+  background: var(--soft);
   padding: 5px 3px;
 }
 .model-type-filter {
@@ -160,7 +165,7 @@
   max-height: min(340px, 55vh);
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #c5d3cc transparent;
+  scrollbar-color: var(--scroll) transparent;
   scroll-padding: 6px;
 }
 .library-models .show-more {

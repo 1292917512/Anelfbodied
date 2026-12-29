@@ -35,8 +35,8 @@ button {
     transform 0.16s var(--ease);
 }
 button:where(:enabled):hover {
-  background-color: #edf5f0;
-  border-color: #b8d2c6;
+  background-color: var(--hover);
+  border-color: var(--control-edge);
 }
 button:where(:enabled):active {
   transform: scale(0.975);
@@ -46,7 +46,7 @@ button:disabled {
   cursor: not-allowed;
 }
 :where(button, input, textarea, select, summary, [tabindex]):focus-visible {
-  outline: 2px solid #35816f;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 input,
@@ -56,10 +56,15 @@ select {
     border-color 0.18s,
     box-shadow 0.18s;
 }
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 input:not(:disabled):not(:read-only):hover,
 textarea:hover,
 select:hover {
-  border-color: #a9c3b9;
+  border-color: var(--control-edge);
 }
 input[aria-invalid='true'] {
   border-color: var(--red);
@@ -189,12 +194,12 @@ svg {
 }
 .primary {
   background: var(--green);
-  color: white;
+  color: var(--on-accent);
   border-color: var(--green);
 }
 .primary:enabled:hover {
-  background: #185745;
-  border-color: #185745;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   box-shadow: 0 3px 8px #1a62441c;
 }
 

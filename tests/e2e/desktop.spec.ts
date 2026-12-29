@@ -2752,6 +2752,43 @@ test('checks the active Anelf skill through the SDK and real local MCP without s
   }
 });
 
+test('panel and wheel follow light and dark mode without obscuring the desktop', async () => {
+  await openSettings();
+  const contrast = (page: Page, selector: string, placeholder = false) =>
+    page.locator(selector).evaluate((element, placeholder) => {
+      const luminance = (value: string) => {
+        const [r, g, b, alpha = 1] = (value.match(/[\d.]+/g) ?? []).map(Number);
+        if (alpha !== 1) throw Error('Expected an opaque control');
+        const linear = (v: number) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * linear(r!) + 0.7152 * linear(g!) + 0.0722 * linear(b!);
+      };
+      const a = luminance(getComputedStyle(element, placeholder ? '::placeholder' : null).color);
+      const b = luminance(getComputedStyle(element).backgroundColor);
+      return { ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), dark: b < a };
+    }, placeholder);
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await panel.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await expect
+      .poll(async () => (await contrast(panel, '[aria-label="频道地址"]')).dark)
+      .toBe(colorScheme === 'dark');
+    expect((await contrast(panel, '[aria-label="API Token"]', true)).ratio).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect((await contrast(panel, '.connection-submit')).ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  await panel.keyboard.press('Escape');
+  await pet.locator('.pet-body').click({ force: true });
+  await expect(pet.locator('.pet-wheel')).toBeVisible();
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await pet.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await expect
+      .poll(async () => (await contrast(pet, '.wheel-chat')).dark)
+      .toBe(colorScheme === 'light');
+    expect((await contrast(pet, '.wheel-chat')).ratio).toBeGreaterThanOrEqual(4.5);
+    await expect(pet.locator('body')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
+});
+
 test('compact panel keeps edits, switches by shortcut and clears exposed credentials', async () => {
   await openSettings();
   await app.evaluate(({ BrowserWindow }) =>
