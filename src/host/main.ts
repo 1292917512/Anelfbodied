@@ -154,7 +154,10 @@ async function start(): Promise<void> {
     app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
     new GitHubReleases(),
   );
-  const desktop = createDesktop(preload, log, () => quitting);
+  const desktop = createDesktop(preload, log, () => quitting, {
+    file: join(data, 'placement.json'),
+    skinId: () => skins.current().skin.id,
+  });
   const { pet, panel } = desktop;
   const petContents = pet.webContents,
     panelContents = panel.webContents;
@@ -334,7 +337,7 @@ async function start(): Promise<void> {
     return anelf.sendGuide({ url: local.url, token: includeToken ? apiToken : '' });
   });
   handle('app:stop', stop, true);
-  handle('pet:snapshot', views.companion, true);
+  handle('pet:snapshot', () => ({ ...views.companion(), placement: desktop.placement() }), true);
   const stopPreview = registerAppearance(handle, {
     panel,
     skins,
@@ -437,7 +440,9 @@ async function start(): Promise<void> {
   listen('pet:interaction', (event, input: unknown) => {
     if (event.sender !== petContents || event.senderFrame !== petContents.mainFrame) return;
     const parsed = interaction.safeParse(input);
-    if (parsed.success) anelf.updateContext(parsed.data);
+    if (!parsed.success) return;
+    if (parsed.data !== 'touch') desktop.dragEvent(parsed.data);
+    anelf.updateContext(parsed.data);
   });
   listen('pet:regions', (event, input: unknown) => {
     if (event.sender !== petContents || event.senderFrame !== petContents.mainFrame) return;
@@ -472,6 +477,7 @@ async function start(): Promise<void> {
         click: () => (pet.isVisible() ? pet.hide() : pet.showInactive()),
       },
       { label: '移到鼠标所在屏幕', click: desktop.moveToCursor },
+      { label: '重置桌宠位置', click: desktop.resetPlacement },
       {
         label: '停止当前动作',
         click: () => {

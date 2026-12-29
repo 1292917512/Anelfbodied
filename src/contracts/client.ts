@@ -56,6 +56,7 @@ export interface CompanionState extends Pick<
   visible?: boolean;
   turn?: string;
   replyPreview?: string;
+  placement?: PetPlacement;
   active: boolean;
   appearance?: { skin: Skin; scale: number; revision: string };
 }

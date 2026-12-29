@@ -21,6 +21,7 @@ export function usePetGestures(callbacks: Callbacks) {
     offsetX: number;
     offsetY: number;
     moved: boolean;
+    releaseCapture(): void;
   } | null>(null);
   const moved = useRef(false);
   const nativeDrag = useRef(false);
@@ -36,10 +37,12 @@ export function usePetGestures(callbacks: Callbacks) {
   };
   const release = (cancelled: boolean) => {
     if (!drag.current) return;
-    const dragging = drag.current?.moved;
+    const { moved: dragging, releaseCapture } = drag.current;
     drag.current = null;
     setPressed(false);
     if (cancelled) {
+      nativeDrag.current = false;
+      releaseCapture();
       moved.current = true;
       clearTimeout(click.current);
     }
@@ -49,7 +52,12 @@ export function usePetGestures(callbacks: Callbacks) {
   };
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) clearTimeout(click.current);
+      if (event.key !== 'Escape' || event.isComposing) return;
+      clearTimeout(click.current);
+      if (drag.current) {
+        event.preventDefault();
+        release(true);
+      }
     };
     const blur = () => {
       clearTimeout(click.current);
@@ -103,6 +111,7 @@ export function usePetGestures(callbacks: Callbacks) {
         setPressed(true);
         moved.current = false;
         event.currentTarget.setPointerCapture(event.pointerId);
+        const { currentTarget: target, pointerId } = event;
         const rect = event.currentTarget.parentElement!.getBoundingClientRect();
         drag.current = {
           x: event.clientX,
@@ -110,6 +119,9 @@ export function usePetGestures(callbacks: Callbacks) {
           offsetX: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
           offsetY: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
           moved: false,
+          releaseCapture() {
+            if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+          },
         };
       },
       onPointerMove(event: PointerEvent<HTMLButtonElement>) {

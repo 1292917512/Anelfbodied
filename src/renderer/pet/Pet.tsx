@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PetEngine, type PetState } from './engine';
 import {
   bubblePlacement,
+  defaultPlacement,
   fullModelBounds,
   normalizePet,
   petAnchor,
@@ -23,9 +24,7 @@ import type { ModelSession } from '../../model/session';
 
 export function Pet() {
   const [state, setState] = useState<PetState>({
-    x: 0.78,
-    y: 0.75,
-    bounds: fullModelBounds,
+    ...defaultPlacement(),
     face: 'neutral',
     text: '',
     question: '',
@@ -130,6 +129,10 @@ export function Pet() {
     touch,
     talk,
     dragging: (active, cancelled) => {
+      if (active && engine.current) {
+        const { x, y, bounds } = engine.current.state;
+        window.embodied.position({ x, y, bounds });
+      }
       window.embodied.interaction(active ? 'drag' : cancelled ? 'drag_cancelled' : 'drop');
       setDragging(active);
       if (active) {
@@ -215,21 +218,28 @@ export function Pet() {
     model.current?.look(0, 0);
     if (lookLayer.current) lookLayer.current.style.rotate = '';
   }, [behavior.reduced, state.performing, companion.appearance?.revision]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setControlBounds(fullModelBounds);
     const runtime = engine.current;
     if (runtime) runtime.place({ x: runtime.state.x, y: runtime.state.y, bounds: fullModelBounds });
   }, [companion.appearance?.revision]);
+  useLayoutEffect(() => {
+    if (companion.placement) {
+      setControlBounds(companion.placement.bounds);
+      engine.current?.place(companion.placement);
+    }
+  }, [companion.placement]);
   useEffect(() => {
     if (companion.busy) setControlBounds(pointer.bounds());
   }, [companion.busy]);
   useEffect(() => {
+    if (!companion.placement) return;
     const timer = setTimeout(
       () => window.embodied.position({ x: state.x, y: state.y, bounds: state.bounds }),
       100,
     );
     return () => clearTimeout(timer);
-  }, [state.x, state.y, state.bounds]);
+  }, [state.x, state.y, state.bounds, companion.placement]);
   const { x, y } = petAnchor(size, state, scale, state.bounds);
   const visible = visibleModelBounds({ x, y }, diameter, controlBounds);
   const [occupied, setOccupied] = useState<Bounds>();

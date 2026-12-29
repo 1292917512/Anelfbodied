@@ -959,10 +959,12 @@ test('ViewerEX installed library renders every supported local model and switche
 
 test.beforeEach(async () => {
   data = await mkdtemp(join(tmpdir(), 'embodied-e2e-'));
-  const initial = test
-    .info()
-    .annotations.find((entry) => entry.type === 'initial-settings')?.description;
-  if (initial !== undefined) await writeFile(join(data, 'settings.json'), initial);
+  for (const { type, description } of test.info().annotations) {
+    if (type === 'initial-settings' && description)
+      await writeFile(join(data, 'settings.json'), description);
+    if (type === 'initial-placement' && description)
+      await writeFile(join(data, 'placement.json'), description);
+  }
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     EMBODIED_DATA_DIR: data,
@@ -1130,6 +1132,62 @@ test(
     expect(snapshot.settings.userId).toBe('previous');
     expect(snapshot.connection.status).toBe('offline');
     expect(snapshot.settings.hasToken).toBe(false);
+  },
+);
+
+test(
+  'recovers a manual position on the remaining display and leaves it unchanged by agent moves',
+  {
+    annotation: {
+      type: 'initial-placement',
+      description: JSON.stringify({
+        version: 1,
+        displayId: -9999,
+        skinId: 'anelf',
+        point: { x: 0.19, y: 0.26, bounds: { x: 0.1, y: 0.05, width: 0.8, height: 0.9 } },
+      }),
+    },
+  },
+  async () => {
+    const original = await readFile(join(data, 'placement.json'), 'utf8');
+    const locate = () =>
+      pet.locator('.pet-anchor').evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return [
+          Math.round(((rect.left + rect.width * 0.1) / (innerWidth - rect.width * 0.8)) * 100),
+          Math.round(((rect.top + rect.height * 0.05) / (innerHeight - rect.height * 0.9)) * 100),
+        ];
+      });
+    await expect.poll(locate).toEqual([19, 26]);
+    expect(
+      await app.evaluate(({ screen, BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().includes('view=pet'),
+        )!;
+        return screen.getDisplayMatching(window.getBounds()).id === screen.getPrimaryDisplay().id;
+      }),
+    ).toBe(true);
+    await request(
+      '/v1/commands',
+      command('temporary-move', [{ action: 'move', x: 0.8, y: 0.8, durationMs: 200 }]),
+    );
+    await expect
+      .poll(async () => (await (await request('/v1/receipts/temporary-move')).json()).status)
+      .toBe('completed');
+    await expect
+      .poll(async () => (await pet.evaluate(() => window.embodied.companion())).placement?.x)
+      .toBeCloseTo(0.8);
+    expect(await readFile(join(data, 'placement.json'), 'utf8')).toBe(original);
+    await pet.reload();
+    await expect
+      .poll(
+        async () =>
+          await pet
+            .locator('.pet-anchor')
+            .evaluate((el) => el.getBoundingClientRect().left > innerWidth * 0.5),
+      )
+      .toBe(true);
+    expect(await readFile(join(data, 'placement.json'), 'utf8')).toBe(original);
   },
 );
 
@@ -1779,6 +1837,9 @@ test('native dragging switches work areas, reaches corners and keeps capture unt
   await pet.mouse.up();
   await expectCaptured(false);
   await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'drop');
+  await expect
+    .poll(async () => JSON.parse(await readFile(join(data, 'placement.json'), 'utf8')).point)
+    .toMatchObject({ x: 0, y: 0 });
   await request(
     '/v1/commands',
     command('drag-edge-bubble', [{ action: 'say', text: '跨屏后气泡仍可见', durationMs: 2000 }]),
@@ -3367,10 +3428,21 @@ test('drag release plays landing and resumes animated idle, including cancellati
   await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
   await expect(sprite).toHaveAttribute('src', /\/rest\.png(?:\?|$)/);
   await advances();
+  const origin = await pet.locator('.pet-anchor').getAttribute('style');
+  const saved = await readFile(join(data, 'placement.json'), 'utf8');
+  await startDrag();
+  await expectPointerAt(40, 40, false);
+  await expect(pet.locator('.pet-anchor')).not.toHaveAttribute('style', origin!);
+  await pet.keyboard.press('Escape');
+  await expectCaptured(false);
+  await pet.mouse.up();
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('style', origin!);
+  expect(await readFile(join(data, 'placement.json'), 'utf8')).toBe(saved);
   await startDrag();
   await pet.locator('.pet-body').dispatchEvent('pointercancel');
   await pet.mouse.up();
   await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('style', origin!);
   await expect(sprite).toHaveAttribute('src', /\/rest\.png(?:\?|$)/);
   await advances();
   await expectCaptured(false);
@@ -3446,6 +3518,7 @@ test('behavior mappings stay per skin, update live, and gestures clean up after 
   await pet.locator('.pet-body').dispatchEvent('pointercancel');
   await pet.mouse.up();
   await expect(pet.locator('.pet-anchor')).not.toHaveAttribute('data-behavior', 'drag');
+  expect(await readdir(data)).not.toContain('placement.json');
   await expect(pet.locator('.pet-body')).not.toHaveClass(/pressed/);
   await expect(pet.locator('.pet-wheel')).not.toBeVisible();
   await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');

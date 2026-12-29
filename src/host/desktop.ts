@@ -3,20 +3,26 @@ import {
   petAnchor,
   panelAnchor,
   petDisplaySize,
-  fullModelBounds,
+  defaultPlacement,
   visibleModelBounds,
   type PetPlacement,
 } from '../shared/geometry';
 import type { PanelView } from '../contracts/client';
 import { productName } from '../shared/product';
+import { loadPlacement, savePlacement } from './placement';
 
 /** Owns the floating windows, placement and bounded renderer recovery. */
 export function createDesktop(
   preload: string,
   log: (event: string, detail?: string) => void,
   isQuitting: () => boolean,
+  preference: { file: string; skinId(): string },
 ) {
   Menu.setApplicationMenu(null);
+  const saved = loadPlacement(preference.file, preference.skinId());
+  const display =
+    screen.getAllDisplays().find((item) => item.id === saved.displayId) ??
+    screen.getPrimaryDisplay();
   const webPreferences = {
     preload,
     contextIsolation: true,
@@ -25,7 +31,7 @@ export function createDesktop(
     webSecurity: true,
   };
   const pet = new BrowserWindow({
-    ...screen.getPrimaryDisplay().workArea,
+    ...display.workArea,
     transparent: true,
     frame: false,
     resizable: false,
@@ -50,7 +56,20 @@ export function createDesktop(
     webPreferences,
   });
   panel.setAlwaysOnTop(true, 'floating');
-  let position: PetPlacement = { x: 0.78, y: 0.75, bounds: fullModelBounds };
+  let position: PetPlacement = saved.point;
+  let origin: { placement: PetPlacement; displayId: number } | undefined;
+  const place = (point: PetPlacement) => {
+    position = point;
+    pet.webContents.send('pet:state', { placement: point });
+  };
+  const remember = () => {
+    try {
+      const displayId = screen.getDisplayMatching(pet.getBounds()).id;
+      savePlacement(preference.file, displayId, preference.skinId(), position);
+    } catch {
+      log('placement-save-failed');
+    }
+  };
   let scale = 1;
   const showPanel = (view?: PanelView) => {
     if (view) panel.webContents.send('app:view', view);
@@ -138,8 +157,30 @@ export function createDesktop(
     panel,
     showPanel,
     updateDisplay,
+    dragEvent: (event: 'drag' | 'drag_cancelled' | 'drop') => {
+      if (event === 'drag') {
+        origin = { placement: position, displayId: screen.getDisplayMatching(pet.getBounds()).id };
+        return;
+      }
+      if (!origin) return;
+      if (event === 'drop') remember();
+      else {
+        const { displayId, placement } = origin;
+        const start = screen.getAllDisplays().find((item) => item.id === displayId);
+        if (start) pet.setBounds(start.workArea);
+        place(placement);
+      }
+      origin = undefined;
+    },
+    placement: () => position,
+    resetPlacement: () => {
+      place(defaultPlacement());
+      remember();
+      if (!pet.isVisible()) pet.showInactive();
+    },
     moveToCursor: () => {
       pet.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea);
+      remember();
     },
     scale: (value: number) => {
       scale = value;

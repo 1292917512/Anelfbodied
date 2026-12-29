@@ -1,6 +1,6 @@
 import type { Action, ActionResult } from '../../protocol/schema';
 import type { PresentationOrder } from '../../protocol/presentation';
-import { fullModelBounds, type PetPlacement } from '../../shared/geometry';
+import { defaultPlacement, type PetPlacement } from '../../shared/geometry';
 
 export interface PetState extends PetPlacement {
   face: Extract<Action, { action: 'emote' }>['name'];
@@ -12,9 +12,7 @@ export interface PetState extends PetPlacement {
   performing: boolean;
 }
 const initial = (): PetState => ({
-  x: 0.78,
-  y: 0.75,
-  bounds: fullModelBounds,
+  ...defaultPlacement(),
   face: 'neutral',
   text: '',
   question: '',

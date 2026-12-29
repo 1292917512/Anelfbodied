@@ -14,6 +14,12 @@ export interface PetPlacement extends Point {
   bounds: Bounds;
 }
 
+export const defaultPlacement = (): PetPlacement => ({
+  x: 0.78,
+  y: 0.75,
+  bounds: fullModelBounds,
+});
+
 /** Converts normalized opacity bounds to viewport coordinates. */
 export function visibleModelBounds(anchor: Point, diameter: number, bounds: Bounds): Bounds {
   return {
