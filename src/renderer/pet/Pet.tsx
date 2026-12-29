@@ -87,6 +87,7 @@ export function Pet() {
   };
   const touch = () => {
     behavior.trigger('touch');
+    window.embodied.interaction('touch');
   };
   const toggleWheel = () => {
     if (wheel) close();
@@ -100,12 +101,13 @@ export function Pet() {
     hitTest: pointer.hitTest,
     bounds: pointer.bounds,
     menu: () => {
-      touch();
+      behavior.trigger('touch');
       toggleWheel();
     },
     touch,
     talk,
     dragging: (active, cancelled) => {
+      window.embodied.interaction(active ? 'drag' : cancelled ? 'drag_cancelled' : 'drop');
       setDragging(active);
       if (active) {
         behavior.clear();

@@ -12,6 +12,7 @@ export const configureConnectionSchema = z
     userId: connectionSchema.shape.userId.removeDefault().optional(),
     sessionId: connectionSchema.shape.sessionId.removeDefault().optional(),
     skillName: connectionSchema.shape.skillName.removeDefault().optional(),
+    shareContext: z.boolean().optional(),
     clearToken: z.boolean().optional(),
     connect: z.boolean().default(true),
     expectedRevision: z.string().optional(),
@@ -49,7 +50,7 @@ export interface ConnectionOverview {
   effectiveSkill: string;
   revision: string;
   updating: boolean;
-  connection: Pick<ConnectionState, 'status' | 'detail' | 'busy'>;
+  connection: Pick<ConnectionState, 'status' | 'detail' | 'busy' | 'context'>;
 }
 export interface ConnectionControl {
   snapshot(): ConnectionOverview;

@@ -118,7 +118,7 @@ export function App() {
           </button>
         </div>
       </header>
-      <div className="view-heading">
+      <div className={view === 'settings' ? 'sr-only' : 'view-heading'}>
         <h1>
           {view === 'settings'
             ? '连接'
@@ -137,9 +137,11 @@ export function App() {
           </button>
         </div>
       )}
-      {view === 'settings' && snapshot.connection.status !== 'offline' && (
-        <ConnectionStatus connection={snapshot.connection} />
-      )}
+      {view === 'settings' &&
+        snapshot.connection.status !== 'offline' &&
+        (snapshot.connection.status !== 'online' || snapshot.connection.detail) && (
+          <ConnectionStatus connection={snapshot.connection} />
+        )}
       <div
         className="detail-scroll"
         ref={scroll}

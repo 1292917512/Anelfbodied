@@ -47,14 +47,14 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
     return Boolean(this.active);
   }
   snapshot(): ConnectionOverview {
-    const { status, detail, busy } = this.channel.snapshot();
+    const { status, detail, busy, context } = this.channel.snapshot();
     const settings = this.settings.view();
     return {
       settings,
       effectiveSkill: resolveSkillName(settings.skillName),
       revision: this.revision,
       updating: this.updating,
-      connection: { status, detail, busy },
+      connection: { status, detail, busy, context },
     };
   }
   async check(signal?: AbortSignal): Promise<AccessReport> {
@@ -80,6 +80,11 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       if (this.channel.snapshot().busy) throw new Error('频道正在回复，请先停止当前会话再修改连接');
       const previous = this.settings.get();
       const next = { ...previous, ...patch, token: patch.token ?? '' };
+      // Sharing permission is local to one destination, even if an MCP client changes it.
+      const sameTarget = (['baseUrl', 'userId', 'sessionId'] as const).every(
+        (key) => previous[key] === next[key],
+      );
+      next.shareContext = patch.shareContext ?? (sameTarget && previous.shareContext);
       if (!connect) await this.channel.disconnect();
       signal.throwIfAborted();
       this.settings.save(next);

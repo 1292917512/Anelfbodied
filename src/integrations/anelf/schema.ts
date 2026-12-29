@@ -15,6 +15,7 @@ export const connectionSchema = z.object({
     .regex(/^[^#\s]+$/)
     .default('desktop_pet'),
   sessionId: z.string().min(1).max(128).default('companion'),
+  shareContext: z.boolean().default(false),
   skillName: z
     .string()
     .trim()

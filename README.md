@@ -28,6 +28,8 @@ Agent 调用 `pet_capabilities` 后，复制返回的 `batchTemplate` 四个字�
 
 MCP 地址默认 `http://127.0.0.1:46187/mcp`。在“MCP / 消息协议”中复制配置；连接详情包含本机控制 Token。Agent 先调用 `pet_capabilities` 发现当前模型动作与行为映射，再通过 `pet_execute` 执行；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
 
+想让 Agent 在处理消息时了解当前桌宠，可在“连接设置 → Anelf 频道”勾选“向 Agent 同步桌宠状态”并保存。该功能默认关闭，建议使用独立会话。同步不会额外发送聊天或触发模型回复。
+
 - [频道、技能与 MCP 接入](docs/channels.md)
 - [控制协议与回执](docs/protocol.md)
 - [Agent 管理频道配置](docs/mcp-connection.md)

@@ -824,7 +824,15 @@ test.beforeEach(async () => {
   );
   app = await electron.launch({
     executablePath: process.env.EMBODIED_EXECUTABLE ?? (require('electron') as string),
-    args: process.env.EMBODIED_EXECUTABLE ? [] : ['.', ...(process.env.CI ? ['--no-sandbox'] : [])],
+    args: [
+      ...(process.env.EMBODIED_EXECUTABLE
+        ? []
+        : ['.', ...(process.env.CI ? ['--no-sandbox'] : [])]),
+      '--mute-audio',
+      ...(process.env.EMBODIED_TEST_SCALE
+        ? ['--force-device-scale-factor=' + process.env.EMBODIED_TEST_SCALE]
+        : []),
+    ],
     env: launchEnv,
   });
   await expect.poll(() => app.windows().length).toBe(2);
@@ -1580,8 +1588,10 @@ for (const [index, scheme] of ['HTTP', 'HTTPS'].entries()) {
       (element as HTMLDetailsElement).open = true;
     });
     await panel.getByLabel('技能名称', { exact: true }).fill(index ? '   ' : '');
+    await panel.getByLabel('向 Agent 同步桌宠状态').check();
     await panel.getByRole('button', { name: '保存并连接' }).click();
     await expect(panel.locator('.connection')).toContainText('已连接');
+    await expect(panel.locator('.context-state')).toHaveText('已同步');
     const settings = JSON.parse(await readFile(join(data, 'settings.json'), 'utf8'));
     expect(settings.connection.skillName).toBe('');
     await panel.screenshot({ path: `test-results/channel-skill-${scheme}.png` });
@@ -1599,6 +1609,7 @@ for (const [index, scheme] of ['HTTP', 'HTTPS'].entries()) {
       message: '[skill:anelfbodied-control]\n请向我提问',
       skill: 'anelfbodied-control',
       mcp: 'fixture-desktop',
+      context_status: 'ready',
       receipt: { status: 'completed', results: [{ outcome: 'completed', answer: '继续' }] },
     });
   });
@@ -1675,6 +1686,127 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     await expect(panel.locator('.connection')).toHaveText('未连接');
     await expect(panel.getByRole('button', { name: '保存并连接' })).toBeEnabled();
   } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('shares only opted-in pet context, follows interaction and clears it when sharing ends', async () => {
+  let current = '';
+  let posts = 0;
+  let deletes = 0;
+  const writes: string[] = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': connected\n\n');
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/api/sessions/history') return void res.end('{"messages":[]}');
+    if (url.pathname !== '/api/sessions/context') {
+      posts++;
+      return void res.writeHead(404).end();
+    }
+    if (req.method === 'PUT') {
+      let body = '';
+      for await (const chunk of req) body += String(chunk);
+      writes.push(body);
+      current = JSON.parse(body).dynamic_context;
+    } else if (req.method === 'DELETE') {
+      deletes++;
+      current = '';
+    }
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        enabled: true,
+        scope: 'user_http_api:desktop_pet#companion',
+        dynamic_context: current,
+        skills: [],
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('No test port');
+  const client = await connectMcp();
+  const read = () => JSON.parse(current.split('\n').at(-1) || '{}');
+  try {
+    await openSettings();
+    const input = panel.getByLabel('向 Agent 同步桌宠状态');
+    await expect(input).not.toBeChecked();
+    const change = await client.callTool({
+      name: 'pet_configure_connection',
+      arguments: { shareContext: true, connect: false },
+    });
+    expect(change.isError).toBe(true);
+    await panel.getByLabel('频道地址').fill('http://127.0.0.1:' + address.port);
+    await panel.getByLabel('API Token', { exact: true }).fill('test-channel-only');
+    await input.check();
+    await panel.getByRole('button', { name: '保存并连接' }).click();
+    await expect(panel.locator('.context-state')).toHaveText('已同步');
+    await expect
+      .poll(read)
+      .toMatchObject({ visible: true, activity: 'idle', model: { type: 'png', status: 'ready' } });
+    const original = read().model.revision;
+    await expect(panel.getByRole('button', { name: '断开', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    const height = await panel.evaluate(() => innerHeight);
+    if (height >= 600)
+      await expect(panel.getByRole('button', { name: '检查接入' })).toBeInViewport({ ratio: 1 });
+    await panel.screenshot({ path: 'test-results/context-online.png' });
+    expect(
+      (await client.callTool({ name: 'pet_connection_state' })).structuredContent,
+    ).toMatchObject({
+      connection: { context: 'synced' },
+      settings: { shareContext: true },
+    });
+    await panel.getByRole('button', { name: '收起浮层' }).click();
+    await pet.locator('.pet-body').click({ force: true });
+    await pet.getByRole('menuitem', { name: '摸摸桌宠' }).click();
+    await expect.poll(read).toMatchObject({ recent: 'touch' });
+    const answer = client.callTool({
+      name: 'pet_execute',
+      arguments: command('context-ask', [
+        { action: 'ask', question: '仅在桌宠内显示的问题', options: ['隐私答案'] },
+      ]),
+    });
+    await expect.poll(read).toMatchObject({ activity: 'ask' });
+    await pet.getByRole('button', { name: '隐私答案' }).click();
+    expect((await answer).structuredContent).toMatchObject({ results: [{ answer: '隐私答案' }] });
+    await expect.poll(read).toMatchObject({ activity: 'idle' });
+    await pet.reload();
+    await expect.poll(() => read().model?.revision).not.toBe(original);
+    await expect.poll(read).toMatchObject({ model: { status: 'ready' } });
+    expect(read().model.revision).toBe(
+      (await (await request('/v1/capabilities')).json()).model.revision,
+    );
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().includes('view=pet'))!
+        .hide(),
+    );
+    await expect.poll(read).toMatchObject({ visible: false });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().includes('view=pet'))!
+        .showInactive(),
+    );
+    await expect.poll(read).toMatchObject({ visible: true });
+    await openSettings();
+    await input.uncheck();
+    await panel.getByRole('button', { name: '保存并连接' }).click();
+    await expect.poll(() => deletes).toBe(1);
+    await expect(panel.locator('.connection')).toHaveText('已连接');
+    expect(current).toBe('');
+    expect(posts).toBe(0);
+    expect(writes.join('')).not.toMatch(/隐私答案|仅在桌宠|test-channel-only|skills|context-ask/);
+    expect(writes.join('')).not.toContain(connection.token);
+  } finally {
+    await client.close();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

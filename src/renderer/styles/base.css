@@ -74,7 +74,8 @@ summary {
   margin-bottom: 12px;
 }
 .connection-advanced {
-  margin-top: 16px;
+  margin-top: 12px;
+  padding-top: 11px;
   padding-bottom: 0;
 }
 .behavior-mappings {

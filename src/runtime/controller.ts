@@ -105,6 +105,11 @@ export class Controller extends EventEmitter implements ControlService {
     for (const job of this.jobs.values()) if (!terminal(job.receipt)) return true;
     return false;
   }
+  /** Report only the current action kind. Its content remains with the submitting owner. */
+  get presenting() {
+    for (const { receipt, command } of this.jobs.values())
+      if (receipt.status === 'running') return command.commands[receipt.completed]?.action;
+  }
   async wait(owner: string, id: string): Promise<Receipt> {
     const job = this.jobs.get(recordKey(owner, id));
     const receipt = job ? await job.done : this.get(owner, id);

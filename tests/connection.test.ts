@@ -58,6 +58,22 @@ function fixture() {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('limits state sharing to the locally selected target and never exposes the installation id', async () => {
+    const { service, settings } = fixture();
+    expect(service.snapshot().settings.shareContext).toBe(false);
+    await service.configure({ shareContext: true });
+    const next = await service.configure({ skillName: 'pet' });
+    expect(next.settings.shareContext).toBe(true);
+    expect(JSON.stringify(next)).not.toContain(settings.installation);
+    for (const patch of [
+      { sessionId: 'another' },
+      { userId: 'other' },
+      { baseUrl: 'https://elsewhere.example' },
+    ]) {
+      await service.configure({ shareContext: true });
+      expect((await service.configure(patch)).settings.shareContext).toBe(false);
+    }
+  });
   it('reports the effective skill offline and checks only the saved channel when online', async () => {
     const { service } = fixture();
     expect(service.snapshot().effectiveSkill).toBe('anelfbodied-control');
@@ -104,6 +120,7 @@ describe('shared connection management', () => {
     expect(view.settings).toEqual({
       baseUrl: 'https://first.example',
       hasToken: true,
+      shareContext: false,
       userId: 'custom-user',
       sessionId: 'next-session',
       skillName: 'anelfbodied-control',

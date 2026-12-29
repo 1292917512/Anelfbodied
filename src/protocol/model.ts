@@ -12,6 +12,7 @@ export interface ModelAction {
   name: string;
   description: string;
   kind: string;
+  hasAudio?: boolean;
   durationMs: number;
 }
 export interface ModelCapabilities {

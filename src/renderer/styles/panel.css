@@ -124,6 +124,14 @@
   -webkit-app-region: no-drag;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .view-heading {
   display: flex;
   align-items: center;
@@ -184,7 +192,7 @@
   padding: 3px;
   border-radius: 12px;
   gap: 3px;
-  margin-bottom: 21px;
+  margin-bottom: 12px;
 }
 .segmented button {
   flex: 1;
@@ -250,10 +258,37 @@
   width: auto;
   margin: 0;
 }
+.context-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px;
+  margin-top: 15px;
+}
+.context-choice .checkbox {
+  color: var(--ink);
+  margin: 0;
+}
+.settings-view .checkbox input {
+  accent-color: #527354;
+}
+.context-state {
+  color: #885321;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.context-state[data-status='synced'],
+.context-state[data-status='syncing'] {
+  color: #456b45;
+  background: #e6efde;
+  padding: 2px 9px;
+  border-radius: 10px;
+}
 .channel-guide {
   overflow-wrap: anywhere;
-  margin-top: 18px;
-  padding-top: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -184,7 +184,19 @@ async function start(): Promise<void> {
     controller.models.unavailable('Renderer process exited'),
   );
   petContents.on('did-start-loading', activateModel);
-  const anelf = new AnelfClient(controller);
+  const anelf = new AnelfClient(controller, fetch, {
+    installation: settings.installation,
+    read: () => ({
+      visible: !pet.isDestroyed() && pet.isVisible(),
+      model: controller.models.snapshot(),
+      activity: controller.presenting,
+    }),
+  });
+  const syncContext = () => anelf.updateContext();
+  controller.models.on('change', syncContext);
+  controller.on('receipt', syncContext);
+  pet.on('show', syncContext);
+  pet.on('hide', syncContext);
   const connection = new ConnectionService(settings, anelf);
   const tokenFile = join(data, 'control-token');
   const apiToken = existsSync(tokenFile)
@@ -245,6 +257,7 @@ async function start(): Promise<void> {
       throw new Error('Untrusted renderer');
   };
   const stop = async () => {
+    anelf.updateContext('stop');
     const sessions = new Set(
       controller
         .list('external')
@@ -367,6 +380,12 @@ async function start(): Promise<void> {
       const request = petDragSchema.safeParse(input);
       if (request.success) drag.start(request.data);
     }
+  });
+  const interaction = z.enum(['touch', 'drag', 'drop', 'drag_cancelled']);
+  listen('pet:interaction', (event, input: unknown) => {
+    if (event.sender !== petContents || event.senderFrame !== petContents.mainFrame) return;
+    const parsed = interaction.safeParse(input);
+    if (parsed.success) anelf.updateContext(parsed.data);
   });
   listen('pet:regions', (event, input: unknown) => {
     if (event.sender !== petContents) return;

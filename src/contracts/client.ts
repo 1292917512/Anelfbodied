@@ -76,6 +76,7 @@ export interface DesktopBridge {
   position(point: PetPlacement): void;
   capturePet(enabled: boolean): void;
   dragPet(request: PetDragRequest | null): void;
+  interaction(kind: 'touch' | 'drag' | 'drop' | 'drag_cancelled'): void;
   onPetDrag(callback: (point: PetPlacement | null) => void): () => void;
   hitRegions(regions: HitRegion[]): void;
   answer(id: string, result: ActionResult): void;

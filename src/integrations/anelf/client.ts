@@ -11,6 +11,7 @@ import { channelGuide, guideForDisplay } from './guide';
 import { resolveSkillName } from './skill';
 import { historyCursor, historyLimit, mergeHistory, type HistoryRow } from './history';
 import { checkAnelfAccess } from './access';
+import { SessionContext, type Interaction, type PetContextSource } from './context';
 import type { AccessReport } from './contracts';
 import type { LocalControlConnection } from '../../shared/mcp-configuration';
 
@@ -34,6 +35,7 @@ export class AnelfClient extends EventEmitter {
   private abort?: AbortController;
   private loop?: Promise<void>;
   private checking = false;
+  private context?: SessionContext;
   private generation = 0;
   private turn?: Turn;
   private messageStreams?: boolean;
@@ -50,11 +52,15 @@ export class AnelfClient extends EventEmitter {
   constructor(
     private readonly controller: ControlService,
     private readonly fetcher: typeof fetch = fetch,
+    private readonly contextSource?: PetContextSource,
   ) {
     super();
   }
   snapshot(): ConnectionState {
     return structuredClone(this.state);
+  }
+  updateContext(interaction?: Interaction): void {
+    this.context?.update(interaction);
   }
   live() {
     const { status, detail, draft, busy, turnError } = this.state;
@@ -110,6 +116,12 @@ export class AnelfClient extends EventEmitter {
       detail: '',
     };
     this.abort = new AbortController();
+    if (config.shareContext && this.contextSource) {
+      this.context = new SessionContext(config, this.fetcher, this.contextSource, (status) => {
+        this.state.context = status;
+        this.notify();
+      });
+    }
     this.loop = this.run(this.generation, this.abort.signal);
     this.notify();
   }
@@ -117,8 +129,11 @@ export class AnelfClient extends EventEmitter {
     this.generation++;
     this.finishTurn();
     this.refreshing?.abort();
+    const cleanup = this.context?.close();
+    this.context = undefined;
+    delete this.state.context;
     this.abort?.abort();
-    await this.loop;
+    await Promise.all([this.loop, cleanup]);
     await this.controller.cancel(this.owner(), { session: this.state.session });
     this.state.status = 'offline';
     this.state.detail = '';
@@ -148,7 +163,17 @@ export class AnelfClient extends EventEmitter {
     this.state.draft = '';
     this.notify();
     try {
-      await this.subscribeTurn(turn, generation);
+      // Try to publish a pending interaction before this turn without blocking chat on a slow portal.
+      const context = this.context;
+      await Promise.all([
+        this.subscribeTurn(turn, generation),
+        context && selection.skills
+          ? Promise.race([
+              context.flush(true),
+              delay(450, undefined, { signal: turn.abort.signal }),
+            ])
+          : undefined,
+      ]);
     } catch {
       if (this.turn !== turn) return;
       this.finishTurn('无法订阅本轮回复，消息尚未发送，请检查频道连接。');
@@ -409,6 +434,7 @@ export class AnelfClient extends EventEmitter {
         if (this.state.busy && this.stopped)
           this.state.detail = '连接已恢复，本轮状态未确认；点击停止同步状态后可继续';
         else this.state.detail = historyDetail;
+        this.context?.resume();
         this.notify();
         const started = Date.now();
         try {
@@ -418,6 +444,8 @@ export class AnelfClient extends EventEmitter {
         }
       } catch (error) {
         if (signal.aborted || generation !== this.generation) return;
+        this.context?.pause();
+        delete this.state.context;
         if (this.turn?.scope === 'session') this.stopped = true;
         const failure = connectionFailure(error);
         if (!connected || !failure.retryable) {

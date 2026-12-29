@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../../../contracts/client';
+import type { ContextStatus } from '../../../contracts/channel';
 import type { ConnectionOverview } from '../contracts';
 import { ChannelGuide } from './ChannelGuide';
 import { defaultSkillName } from '../skill';
 import { validChannelAddress } from '../address';
+
+const contextLabels: Record<ContextStatus, string> = {
+  syncing: '正在同步',
+  synced: '已同步',
+  disabled: '频道未启用上下文注入',
+  unsupported: '当前频道不支持状态同步',
+  occupied: '会话已有其他上下文，请使用独立会话',
+  unavailable: '状态未同步，聊天仍可使用',
+};
 
 export function ConnectionForm({
   snapshot,
@@ -24,6 +34,7 @@ export function ConnectionForm({
   const dirty = Boolean(
     form.token ||
     clearToken ||
+    form.shareContext !== baseline.settings.shareContext ||
     (['baseUrl', 'userId', 'sessionId', 'skillName'] as const).some(
       (key) => form[key] !== baseline.settings[key],
     ),
@@ -44,7 +55,12 @@ export function ConnectionForm({
       load({ settings: snapshot.settings, revision: snapshot.settingsRevision });
   }, [dirty, conflict, snapshot.settingsRevision, snapshot.settings]);
   const update = (key: 'baseUrl' | 'token' | 'userId' | 'sessionId' | 'skillName', value: string) =>
-    setForm((previous) => ({ ...previous, [key]: value }));
+    setForm((previous) => ({
+      ...previous,
+      [key]: value,
+      shareContext: key === 'token' || key === 'skillName' ? previous.shareContext : false,
+    }));
+  const context = connected && !conflict && snapshot.connection.context;
   return (
     <section>
       {conflict && dirty && !submitting && (
@@ -78,6 +94,7 @@ export function ConnectionForm({
                 userId,
                 sessionId,
                 skillName,
+                shareContext: form.shareContext,
                 clearToken,
                 expectedRevision: baseline.revision,
               });
@@ -127,6 +144,28 @@ export function ConnectionForm({
               }
             />
           </label>
+          <div className="context-choice">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.shareContext}
+                aria-describedby="context-hint"
+                onChange={(event) => {
+                  const shareContext = event.currentTarget.checked;
+                  setForm((previous) => ({ ...previous, shareContext }));
+                }}
+              />
+              向 Agent 同步桌宠状态
+            </label>
+            {context && (
+              <p className="context-state" data-status={context} role="status">
+                {contextLabels[context]}
+              </p>
+            )}
+          </div>
+          <p className="hint" id="context-hint">
+            同步形象能力、可见性、动作和近 15 秒的交互，不触发回复。
+          </p>
           <details className="disclosure connection-advanced">
             <summary>
               更多选项 <small>会话 · 技能 · 凭据</small>
@@ -180,7 +219,7 @@ export function ConnectionForm({
             </p>
           </details>
         </fieldset>
-        {!pending && (saved || dirty) && (
+        {!pending && !connected && (saved || dirty) && (
           <p className="hint" role="status">
             {dirty ? '有未保存的修改' : '配置已保存'}
           </p>

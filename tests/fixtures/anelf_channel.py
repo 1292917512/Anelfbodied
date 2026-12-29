@@ -98,6 +98,11 @@ async def run(target):
         try:
             assert message.kind.value == "chat", "Receipts must stay in MCP tool results"
             assert message.content == tag_label("skill", "anelfbodied-control") + "\n请向我提问"
+            snapshot = await channel.contexts.provide(scope)
+            assert snapshot and "AnelfBodied/1 " in snapshot.content
+            pet = json.loads(snapshot.content.splitlines()[-1])
+            assert pet["visible"] and pet["model"]["status"] == "ready"
+            assert not channel.contexts.get(scope).skills
             desktop = json.loads((target / "desktop.json").read_text(encoding="utf-8"))
             server_name = "fixture-desktop"
             config = {"url": desktop["url"] + "/mcp", "headers": {"Authorization": "Bearer " + desktop["token"]},
@@ -118,6 +123,7 @@ async def run(target):
             assert state.connected and state.activation == "active"
             capabilities = json.loads(await bridge.call_server_tool(server_name, "pet_capabilities", {}))
             assert capabilities["protocol"] == "desktop-pet/1"
+            assert pet["model"]["revision"] == capabilities["model"]["revision"]
             command = {"protocol": capabilities["protocol"], "id": "fixture-" + message.message_id,
                        "session": message.message_id, "expiresAt": int(time.time() * 1000) + 40000,
                        "commands": [{"action": "ask", "question": "真实频道已连接，继续吗？", "options": ["继续"], "durationMs": 30000}]}
@@ -125,7 +131,8 @@ async def run(target):
             assert receipt["status"] == "completed" and receipt["results"][0]["answer"] == "继续"
             scheme = "https" if channel.config.ssl_certfile else "http"
             (target / f"evidence-{scheme}.json").write_text(json.dumps({"message": message.content,
-                "skill": store.get("anelfbodied-control").name, "mcp": server_name, "receipt": receipt}), encoding="utf-8")
+                "skill": store.get("anelfbodied-control").name, "mcp": server_name, "receipt": receipt,
+                "context_status": pet["model"]["status"]}), encoding="utf-8")
             await channel.send_text(message.sender.user_id, "回执已收到：" + receipt["results"][0]["answer"], session_id=message.session_id)
         except Exception:
             error = True

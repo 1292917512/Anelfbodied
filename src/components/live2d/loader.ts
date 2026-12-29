@@ -60,6 +60,7 @@ export const live2dLoader: SkinLoader = {
           name,
           description: motion.Text || `${group} · ${index + 1}`,
           kind,
+          ...(motion.Sound ? { hasAudio: true } : {}),
           durationMs: Math.min(
             120000,
             Math.max(100, Math.round(Math.max(duration, voiceDuration))),

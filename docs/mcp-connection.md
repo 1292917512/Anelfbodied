@@ -13,6 +13,8 @@
 | `pet_configure_connection` | 局部修改频道配置，默认保存并连接。省略的配置字段保持原值。                              |
 | `pet_connection_control`   | `connect` 连接已保存配置；`disconnect` 断开或取消连接；`stop` 请求 Anelf 停止当前会话。 |
 
+本地用户可选择在指定会话同步桌宠动态上下文。`pet_connection_state` 的 `settings.shareContext` 表示用户选择，`connection.context` 为当前同步结果。可能返回 `syncing`、`synced`、`occupied`、`disabled`、`unsupported` 或 `unavailable`。关闭或离线时不返回该字段。MCP 不能代用户打开同步，变更目标会清除之前的授权。同步与动作回执分别处理。
+
 ### 核对桌宠接入
 
 先查看 `pet_connection_state` 的 `effectiveSkill`、`connection.status` 和 `revision`。只有用户需要排查接入时再调 `pet_connection_check`。检查使用 HTTP API 会话的身份、权限和审批规则，最多等待 15 秒。它读取一次技能，按关联服务分组发现工具，最多调用一次桌宠能力查询。返回值不含技能正文、工具原始响应或频道凭据。无需每轮聊天重复检查。

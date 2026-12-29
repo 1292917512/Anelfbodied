@@ -39,6 +39,7 @@ const bridge: DesktopBridge = {
   position: (point) => ipcRenderer.send('pet:position', point),
   capturePet: (enabled) => ipcRenderer.send('pet:capture', enabled),
   dragPet: (grab) => ipcRenderer.send('pet:drag', grab),
+  interaction: (kind) => ipcRenderer.send('pet:interaction', kind),
   onPetDrag: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, point: PetPlacement | null) =>
       callback(point);
