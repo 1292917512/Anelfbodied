@@ -107,7 +107,7 @@ export function AppearancePanel({
           </div>
         )}
         <AppearanceSizeControl
-          key={selected.id}
+          key={'size-' + selected.id}
           scale={appearance.scale}
           viewport={viewport}
           change={(scale) =>
@@ -115,7 +115,7 @@ export function AppearancePanel({
           }
         />
         <BehaviorPanel
-          key={selected.id}
+          key={'behavior-' + selected.id}
           skin={selected}
           settings={behaviors}
           run={run}

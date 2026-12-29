@@ -1914,6 +1914,8 @@ test('large action lists filter, preview in isolation and yield to agent command
   await panel.getByRole('button', { name: '导入皮肤文件夹' }).click();
   await expect(panel.locator('.appearance-hero h2')).toHaveText(name);
   await expect(panel.locator('.appearance-hero .model-status')).toHaveText('已就绪');
+  await expect(panel.getByRole('slider', { name: '桌宠大小' })).toHaveCount(1);
+  await expect(panel.locator('.behavior-settings')).toHaveCount(1);
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
       .find((w) => !w.webContents.getURL().includes('view=pet'))!
@@ -2000,6 +2002,7 @@ test('large action lists filter, preview in isolation and yield to agent command
 test('size slider previews on the pet, saves once on release and supports escape', async () => {
   await openSettings();
   await panel.keyboard.press('Control+4');
+  await expect(panel.getByRole('slider', { name: '桌宠大小' })).toHaveCount(1);
   await panel.getByRole('button', { name: '设为 200%' }).click();
   const saved = async () => JSON.parse(await readFile(join(data, 'appearance.json'), 'utf8')).scale;
   await expect.poll(saved).toBe(2);
