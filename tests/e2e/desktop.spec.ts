@@ -2797,6 +2797,28 @@ test('compact panel keeps edits, switches by shortcut and clears exposed credent
       .setSize(360, 460),
   );
   await expect(panel.getByRole('button', { name: '保存并连接' })).toBeInViewport({ ratio: 0.99 });
+  const advanced = panel.locator('.connection-advanced > summary');
+  await panel.emulateMedia({ reducedMotion: 'reduce' });
+  await advanced.click();
+  await advanced.evaluate((element) => {
+    element.closest('.detail-scroll')!.scrollTop = 0;
+    element.focus({ preventScroll: true });
+  });
+  for (const label of ['用户标识', '会话标识']) {
+    await panel.keyboard.press('Tab');
+    const field = panel.getByLabel(label);
+    await expect(field).toBeFocused();
+    await expect
+      .poll(() =>
+        field.evaluate((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return document.elementFromPoint(x + width / 2, y + height - 1) === node;
+        }),
+      )
+      .toBe(true);
+  }
+  await advanced.click();
+  await panel.emulateMedia({ reducedMotion: 'no-preference' });
   await panel.getByLabel('频道地址').fill('http://127.0.0.1:8099');
   await panel.getByLabel('API Token').fill('unsaved-example');
   await panel.keyboard.press('Control+1');

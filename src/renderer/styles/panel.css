@@ -320,6 +320,10 @@
 .settings-view .button-row {
   margin-top: 11px;
 }
+.settings-view fieldset :is(input, summary),
+.settings-view .connection-change button {
+  scroll-margin-block-end: 56px;
+}
 .settings-view form > .button-row {
   position: sticky;
   bottom: -1px;
