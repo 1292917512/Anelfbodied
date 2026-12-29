@@ -49,7 +49,7 @@ export function Pet() {
   const engine = useRef<PetEngine | null>(null);
   const model = useRef<ModelSession | undefined>(undefined);
   const lookLayer = useRef<HTMLSpanElement>(null);
-  const pointer = usePointerRegions(() => model.current?.hitMask());
+  const pointer = usePointerRegions(() => model.current?.hitMask(), companion.visible !== false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [scalePreview, setScalePreview] = useState<number | null>(null);
   const scale = scalePreview ?? companion.appearance?.scale ?? 1;

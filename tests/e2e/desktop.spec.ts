@@ -1214,6 +1214,34 @@ test('reuses the current PNG opacity mask as the model moves', async () => {
   await expectPointerAt(to.x, to.y, false);
 });
 
+test('stops hit testing while hidden and restores the model mask on show', async () => {
+  await probePointer();
+  const show = (visible: boolean) =>
+    app.evaluate(({ BrowserWindow }, visible) => {
+      const pet = BrowserWindow.getAllWindows().find((item) =>
+        item.webContents.getURL().includes('view=pet'),
+      )!;
+      if (visible) pet.showInactive();
+      else pet.hide();
+    }, visible);
+  const samples = () =>
+    app.evaluate(() => {
+      const { observedRegions, maskBytes } = globalThis as unknown as {
+        observedRegions: HitRegion[];
+        maskBytes: number;
+      };
+      return { size: observedRegions.length, maskBytes };
+    });
+  const before = await samples();
+  await show(false);
+  await expect.poll(async () => (await samples()).size).toBe(0);
+  await show(true);
+  await expect.poll(async () => (await samples()).maskBytes).toBeGreaterThan(before.maskBytes);
+  const hit = await modelHitPoint();
+  await expectPointerAt(hit.x, hit.y, false);
+  await expectPointerAt(1, 1, true);
+});
+
 test('single click opens a wheel and double-click opens only a compact input bubble', async () => {
   await pet.locator('.pet-body').click({ force: true });
   await expect(pet.getByRole('menu', { name: '桌宠操作轮盘' })).toBeVisible();

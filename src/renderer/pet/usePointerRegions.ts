@@ -41,20 +41,40 @@ function modelRegions(root: HTMLElement, mask?: HitMask): HitRegion[] {
   ];
 }
 
-export function usePointerRegions(hitMask: () => HitMask | undefined) {
+export function usePointerRegions(hitMask: () => HitMask | undefined, visible: boolean) {
   const anchor = useRef<HTMLDivElement>(null);
   const current = useRef(hitMask);
   current.current = hitMask;
+  const dirty = useRef(true);
+  useLayoutEffect(() => {
+    // React commits all placement changes, including the last frame of a drag or move.
+    dirty.current = true;
+  });
   useLayoutEffect(() => {
     const root = anchor.current;
-    if (!root) return;
+    if (!root || !visible) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0,
-      measuredAt = -Infinity;
+      measuredAt = -Infinity,
+      changedAt = -Infinity,
+      settled = false;
     let previous: HitRegion[] | undefined;
     const measure = (now: number) => {
-      if (now - measuredAt >= 40) {
+      if (dirty.current) changedAt = now;
+      // Keep tracking the short pose and hover transitions after movement ends.
+      if (dirty.current || (!reduced.matches && now - changedAt < 200) || now - measuredAt >= 40) {
+        const mask = current.current();
+        const model = previous?.[0];
+        // Recheck after effects settle. Animated sprites can still change the mask
+        // and a bubble can change its own layout independently of the pet.
+        const reuse =
+          settled &&
+          !dirty.current &&
+          reduced.matches &&
+          model?.kind === 'model' &&
+          model.mask === mask;
         const regions = [
-          ...modelRegions(root, current.current()),
+          ...(reuse ? [model] : modelRegions(root, mask)),
           ...rectangles(root, '.pet-bubble, .pet-wheel'),
         ];
         if (!previous || !sameHitRegions(previous, regions)) {
@@ -62,6 +82,8 @@ export function usePointerRegions(hitMask: () => HitMask | undefined) {
           previous = regions;
         }
         measuredAt = now;
+        settled = !dirty.current && reduced.matches;
+        dirty.current = false;
       }
       frame = requestAnimationFrame(measure);
     };
@@ -70,7 +92,7 @@ export function usePointerRegions(hitMask: () => HitMask | undefined) {
       cancelAnimationFrame(frame);
       window.embodied.hitRegions([]);
     };
-  }, []);
+  }, [visible]);
   return {
     anchor,
     bounds: (): Bounds => {
