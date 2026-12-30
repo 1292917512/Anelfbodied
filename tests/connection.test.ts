@@ -63,6 +63,34 @@ function fixture(initial?: string) {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('persists an MCP-only startup choice separately from the live channel', async () => {
+    const { service, channel, file } = fixture();
+    await service.configure({
+      baseUrl: 'https://agent.example/',
+      skillName: 'remote-pet',
+      shareContext: true,
+      connect: false,
+    });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connection).toMatchObject({
+      autoConnect: false,
+      shareContext: true,
+      skillName: 'remote-pet',
+    });
+    expect(channel.connections).toBe(0);
+    await service.control('connect');
+    expect(service.snapshot().settings.autoConnect).toBe(false);
+    expect(channel.connections).toBe(1);
+    const before = service.revision;
+    await service.configure({ autoConnect: true, expectedRevision: before });
+    expect(channel.connections).toBe(1);
+    expect(service.revision).not.toBe(before);
+    await service.configure({ connect: false, autoConnect: true });
+    expect(service.snapshot()).toMatchObject({
+      settings: { autoConnect: true },
+      connection: { status: 'offline' },
+    });
+  });
+
   it('does not auto-connect or silently overwrite a damaged configuration', async () => {
     const { service, channel, file } = fixture('invalid');
     const { revision, settings } = service.snapshot();
@@ -163,6 +191,7 @@ describe('shared connection management', () => {
       baseUrl: 'https://first.example',
       hasToken: true,
       shareContext: false,
+      autoConnect: true,
       userId: 'custom-user',
       sessionId: 'next-session',
       skillName: 'anelfbodied-control',

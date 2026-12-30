@@ -31,8 +31,8 @@ export const anelfMcp =
       'pet_configure_connection',
       {
         description:
-          'Patch the saved channel configuration and connect by default. Use the HTTP API channel URL and its API token, not WebUI credentials. Omitted fields stay unchanged; changing baseUrl without token clears the old credential. Use connect:false to save while disconnected. expectedRevision detects conflicting edits. Check connection.status: saved configuration does not imply an online channel. Cancellation stops connection attempts but does not undo saved settings. Stop a busy conversation before changing configuration.',
-        inputSchema: configureConnectionSchema.omit({ skillName: true, shareContext: true }),
+          'Optional Anelf channel setup. MCP controls work independently. Use the HTTP(S) API channel baseUrl and its own token. A changed URL clears the previous token. Set userId, sessionId, skillName (empty for default) and shareContext (only when requested, reset on target change). connect defaults to true. connect:false saves offline and disables autoConnect unless overridden. autoConnect controls startup. Read pet_connection_state for expectedRevision and verify connection.status. Stop busy turns before editing. Cancellation does not undo saved settings.',
+        inputSchema: configureConnectionSchema,
       },
       async (input, extra) => result(await connection.configure(input, extra.signal)),
     );

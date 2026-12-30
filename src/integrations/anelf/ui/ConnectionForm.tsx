@@ -45,6 +45,7 @@ export function ConnectionForm({
     form.token ||
     clearToken ||
     form.shareContext !== baseline.settings.shareContext ||
+    form.autoConnect !== baseline.settings.autoConnect ||
     (['baseUrl', 'userId', 'sessionId', 'skillName'] as const).some(
       (key) => form[key] !== baseline.settings[key],
     ),
@@ -125,6 +126,8 @@ export function ConnectionForm({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
+          const connect =
+            (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') !== 'offline';
           if (pending || conflict || snapshot.connection.busy || connected) return;
           const problem =
             fieldError(form) ??
@@ -151,6 +154,8 @@ export function ConnectionForm({
                 sessionId,
                 skillName,
                 shareContext: form.shareContext,
+                autoConnect: form.autoConnect,
+                connect,
                 clearToken,
                 expectedRevision: baseline.revision,
               });
@@ -258,8 +263,17 @@ export function ConnectionForm({
           </p>
           <details className="disclosure connection-advanced">
             <summary>
-              更多选项 <small>会话 · 技能 · 凭据</small>
+              更多选项 <small>启动 · 会话 · 技能 · 凭据</small>
             </summary>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.autoConnect}
+                onChange={(event) => setForm({ ...form, autoConnect: event.target.checked })}
+              />
+              启动时自动连接频道
+            </label>
+            <p className="hint">关闭后仍可从面板或 MCP 连接此频道。</p>
             {hasToken && (
               <label className="checkbox">
                 <input
@@ -359,17 +373,23 @@ export function ConnectionForm({
                   : '保存并连接'}
             </button>
           )}
-          <button
-            type="button"
-            disabled={!pending && ['offline', 'error'].includes(status)}
-            onClick={() => run(() => window.embodied.disconnect())}
-          >
-            {pending
-              ? '取消连接'
-              : status === 'reconnecting' || status === 'syncing'
-                ? '停止重连'
-                : '断开'}
-          </button>
+          {!pending && !form.autoConnect && dirty && ['offline', 'error'].includes(status) ? (
+            <button type="submit" value="offline" disabled={snapshot.connection.busy || conflict}>
+              只保存
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!pending && ['offline', 'error'].includes(status)}
+              onClick={() => run(() => window.embodied.disconnect())}
+            >
+              {pending
+                ? '取消连接'
+                : status === 'reconnecting' || status === 'syncing'
+                  ? '停止重连'
+                  : '断开'}
+            </button>
+          )}
         </div>
       </form>
       {/* Preserve the last explicit check across tab changes, never across targets or turns. */}

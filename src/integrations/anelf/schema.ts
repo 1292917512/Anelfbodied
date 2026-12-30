@@ -11,6 +11,7 @@ export const connectionSchema = z.object({
   token: z.string().max(4096).default(''),
   userId: z.string().min(1).max(128).regex(userPattern).default('desktop_pet'),
   sessionId: z.string().min(1).max(128).default('companion'),
+  autoConnect: z.boolean().default(true),
   shareContext: z.boolean().default(false),
   skillName: z
     .string()

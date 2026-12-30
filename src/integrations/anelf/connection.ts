@@ -88,8 +88,13 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       const recovery = this.settings.view().recovery;
       if (recovery === 'invalid' && !patch.baseUrl)
         throw new Error('原连接配置无法读取，请重新指定频道地址。');
-      const next = { ...previous, ...patch, token: patch.token ?? '' };
-      // Sharing permission is local to one destination, even if an MCP client changes it.
+      const next = {
+        ...previous,
+        ...patch,
+        token: patch.token ?? '',
+        autoConnect: patch.autoConnect ?? (connect && previous.autoConnect),
+      };
+      // Sharing is scoped to a destination. Never transfer an earlier choice to a new one.
       const sameTarget = (['baseUrl', 'userId', 'sessionId'] as const).every(
         (key) => previous[key] === next[key],
       );
@@ -98,7 +103,13 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       signal.throwIfAborted();
       this.settings.save(next);
       const saved = this.settings.get();
-      const changed = !!recovery || JSON.stringify(previous) !== JSON.stringify(saved);
+      const reconnect =
+        !!recovery ||
+        !sameTarget ||
+        previous.token !== saved.token ||
+        previous.shareContext !== saved.shareContext ||
+        previous.skillName !== saved.skillName;
+      const changed = reconnect || previous.autoConnect !== saved.autoConnect;
       if (changed) this.currentRevision = randomUUID();
       if (!sameTarget || previous.token !== saved.token) {
         this.conversation = this.currentRevision;
@@ -106,7 +117,7 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
         this.channel.clearConversation();
       }
       this.emit('state');
-      if (connect && (changed || this.channel.snapshot().status !== 'online'))
+      if (connect && (reconnect || this.channel.snapshot().status !== 'online'))
         await this.connect(signal);
     }, signal);
   }

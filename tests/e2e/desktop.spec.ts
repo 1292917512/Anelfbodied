@@ -2916,7 +2916,8 @@ test('shares only opted-in pet context, follows interaction and clears it when s
       name: 'pet_configure_connection',
       arguments: { shareContext: true, connect: false },
     });
-    expect(change.isError).toBe(true);
+    expect(change.isError).not.toBe(true);
+    await expect(input).toBeChecked();
     await panel.getByLabel('频道地址').fill('http://127.0.0.1:' + address.port);
     await panel.getByLabel('API Token', { exact: true }).fill('test-channel-only');
     await input.check();
@@ -4127,10 +4128,10 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
     const tools = await client.listTools();
     expect(
       tools.tools.find((tool) => tool.name === 'pet_configure_connection')?.inputSchema.properties,
-    ).not.toHaveProperty('skillName');
+    ).toHaveProperty('skillName');
     const invalid = await client.callTool({
       name: 'pet_configure_connection',
-      arguments: { skillName: 'anelfbodied-control', connect: false },
+      arguments: { skillName: '../invalid', connect: false },
     });
     expect(invalid.isError).toBe(true);
     const configured = await client.callTool({
@@ -4138,6 +4139,8 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
       arguments: {
         baseUrl: 'https://channel.example',
         token: 'configuration-test-secret',
+        skillName: 'managed-pet',
+        shareContext: true,
         userId: 'agent-user',
         sessionId: 'agent-session',
         connect: false,
@@ -4146,6 +4149,9 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
     expect(configured.isError).not.toBe(true);
     expect(JSON.stringify(configured)).not.toContain('configuration-test-secret');
     await expect(panel.getByLabel('用户标识')).toHaveValue('agent-user');
+    await expect(panel.getByLabel('技能名称', { exact: true })).toHaveValue('managed-pet');
+    await expect(panel.getByLabel('向 Agent 同步桌宠状态')).toBeChecked();
+    await expect(panel.getByLabel('启动时自动连接频道')).not.toBeChecked();
     const state = configured.structuredContent as unknown as ConnectionOverview;
     await panel.locator('.connection-advanced').evaluate((element) => {
       (element as HTMLDetailsElement).open = true;
@@ -4155,6 +4161,9 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
       name: 'pet_configure_connection',
       arguments: { sessionId: 'agent-updated', connect: false },
     });
+    expect(
+      (await client.callTool({ name: 'pet_connection_state' })).structuredContent,
+    ).toMatchObject({ settings: { shareContext: false, autoConnect: false } });
     await expect(
       panel.getByText('连接配置已由其他入口更新，请载入最新配置后再编辑。'),
     ).toBeVisible();
@@ -4167,7 +4176,7 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
     expect(stale.isError).toBe(true);
     await panel.getByRole('button', { name: '载入最新配置' }).click();
     await expect(panel.getByLabel('会话标识')).toHaveValue('agent-updated');
-    await expect(panel.getByLabel('技能名称', { exact: true })).toHaveValue('');
+    await expect(panel.getByLabel('技能名称', { exact: true })).toHaveValue('managed-pet');
     const persisted = await readFile(join(data, 'settings.json'), 'utf8');
     expect(persisted).not.toContain('configuration-test-secret');
     await panel.getByRole('button', { name: 'MCP / 消息协议', exact: true }).click();

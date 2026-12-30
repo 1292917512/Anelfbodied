@@ -31,6 +31,7 @@ export class Settings {
     token: '',
     userId: 'desktop_pet',
     sessionId: 'companion',
+    autoConnect: true,
     skillName: '',
     shareContext: false,
   };
