@@ -8,6 +8,24 @@ import { Message, messagePattern } from './Message';
 
 type Run = (task: () => Promise<unknown>) => void;
 
+// Message heights vary with wrapping and code. Keep a visible row and its offset, since
+// the first row may be evicted while another tab or the search results are visible.
+function readingAnchor(host: HTMLElement) {
+  const rows = host.firstElementChild?.children;
+  if (!rows?.length) return;
+  const top = host.getBoundingClientRect().top;
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (rows[mid]!.getBoundingClientRect().bottom <= top) low = mid + 1;
+    else high = mid;
+  }
+  const row = rows[low];
+  const id = row?.getAttribute('data-message-id');
+  if (row && id) return { id, offset: row.getBoundingClientRect().top - top };
+}
+
 export function HistoryPanel({
   active,
   request,
@@ -30,7 +48,7 @@ export function HistoryPanel({
   const [stopping, setStopping] = useState(false);
   const [searching, setSearching] = useState(false);
   const [search, setSearch] = useState('');
-  const [hit, setHit] = useState(0);
+  const [hit, setHit] = useState<string>();
   const [located, setLocated] = useState<{ id: string; match?: RegExp }>();
   const jumping = useRef('');
   const lastRequest = useRef(request);
@@ -40,20 +58,28 @@ export function HistoryPanel({
   const find = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
   const lastTop = useRef(0);
+  const anchor = useRef<ReturnType<typeof readingAnchor>>(undefined);
   const pending = useRef(false);
   const needle = useMemo(() => messagePattern(search.trim()), [search]);
   const lines = useMemo(
     () => (active && needle ? messages.filter((line) => needle.test(line.text)) : messages),
     [active, messages, needle],
   );
-  const current = Math.min(hit, Math.max(0, lines.length - 1));
+  const current = hit
+    ? Math.max(
+        0,
+        lines.findIndex((line) => line.id === hit),
+      )
+    : 0;
+  const selectedId = needle && lines[current]?.id;
   const moveHit = (direction: number) => {
-    if (lines.length) setHit((current + direction + lines.length) % lines.length);
+    if (lines.length) setHit(lines[(current + direction + lines.length) % lines.length]?.id);
   };
   const online = status === 'online';
   const last = messages.at(-1);
   const latest = () => {
     follow.current = true;
+    anchor.current = undefined;
     setAway(false);
     const node = scroll.current;
     if (node) {
@@ -61,10 +87,25 @@ export function HistoryPanel({
       lastTop.current = node.scrollTop;
     }
   };
+  const hold = (host: HTMLElement) => {
+    lastTop.current = host.scrollTop;
+    anchor.current = follow.current ? undefined : readingAnchor(host);
+    setAway(!follow.current);
+  };
+  const restore = (host: HTMLElement) => {
+    if (follow.current) return latest();
+    const saved = anchor.current;
+    const row = saved && host.querySelector('[data-message-id="' + CSS.escape(saved.id) + '"]');
+    if (row) {
+      host.scrollTop +=
+        row.getBoundingClientRect().top - host.getBoundingClientRect().top - saved.offset;
+    } else host.scrollTop = lastTop.current;
+    lastTop.current = host.scrollTop;
+  };
   const dismissSearch = useCallback(() => {
     setSearching(false);
     setSearch('');
-    setHit(0);
+    setHit(undefined);
     input.current?.focus({ preventScroll: true });
   }, []);
   const locate = useCallback(
@@ -124,27 +165,25 @@ export function HistoryPanel({
       const target = host.querySelector('.message[aria-current]');
       if (located.match) target?.querySelector('mark')?.scrollIntoView({ block: 'center' });
       else target?.scrollIntoView({ block: 'start' });
-      lastTop.current = host.scrollTop;
       follow.current = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
-      setAway(!follow.current);
-    } else if (follow.current) latest();
-    else host.scrollTop = lastTop.current;
-    const observer = new ResizeObserver(() => {
-      if (follow.current) latest();
-    });
+      hold(host);
+    } else restore(host);
+  }, [active, filtering, located, messages]);
+  useLayoutEffect(() => {
+    const host = scroll.current;
+    if (!active || filtering || !host) return;
+    const observer = new ResizeObserver(() => restore(host));
     observer.observe(host);
+    if (host.firstElementChild) observer.observe(host.firstElementChild);
     return () => observer.disconnect();
-  }, [active, filtering, located]);
+  }, [active, filtering]);
   useLayoutEffect(() => {
     if (!active || !needle || !scroll.current) return;
     if (current === 0) scroll.current.scrollTop = 0;
     scroll.current
       .querySelector('.message[aria-current] mark')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [active, needle, current]);
-  useLayoutEffect(() => {
-    if (active && follow.current && !needle) latest();
-  }, [active, needle, busy, last?.text, last?.id, messages.length, draft, text]);
+  }, [active, needle, current, selectedId]);
   if (!active) return null;
   const canSend = online && !busy && !posting && !connectionUpdating && !!text.trim();
   const send = () => {
@@ -188,7 +227,7 @@ export function HistoryPanel({
                 title="↑ ↓ 切换结果，Enter 查看前后文"
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setHit(0);
+                  setHit(undefined);
                 }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229 || !needle || !lines.length)
@@ -254,8 +293,7 @@ export function HistoryPanel({
           const atEnd = host.scrollHeight - host.scrollTop - host.clientHeight < 28;
           // A resize may move the bottom away without the user scrolling up.
           if (atEnd || host.scrollTop < lastTop.current) follow.current = atEnd;
-          lastTop.current = host.scrollTop;
-          setAway(!follow.current);
+          hold(host);
         }}
       >
         <div className="history-view" aria-label="消息记录">

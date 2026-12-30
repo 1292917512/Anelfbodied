@@ -3391,6 +3391,59 @@ test('renders text-only replies, searches source markup and copies an exact code
   );
 });
 
+test('history keeps a reading anchor and the selected search hit as older messages roll off', async () => {
+  const messages = Array.from({ length: 100 }, (_, i) => ({
+    role: 'assistant',
+    content: '摘录第 ' + i + ' 条\n' + '和桌宠一起整理聊天记录。'.repeat((i % 6) + 1),
+  }));
+  await withChatHistory(messages, async (emit) => {
+    const row = panel.locator('.message p').filter({ hasText: '摘录第 30 条' });
+    const position = () =>
+      row.evaluate(
+        (e) =>
+          e.getBoundingClientRect().top - e.closest('.history-scroll')!.getBoundingClientRect().top,
+      );
+    await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const latest = panel.getByRole('button', { name: '回到最新' });
+    await expect(latest).toBeVisible();
+    const top = await position();
+    const reply = async (id: number) => {
+      const content = '追加第 ' + id + ' 条';
+      emit({ type: 'reply', turn_id: 'incoming-' + id, content });
+      await expect
+        .poll(() =>
+          panel.evaluate(
+            async () => (await window.embodied.snapshot()).connection.messages.at(-1)?.text,
+          ),
+        )
+        .toBe(content);
+    };
+    await panel.keyboard.press('Control+2');
+    await reply(100);
+    await panel.keyboard.press('Control+1');
+    await expect(panel.getByText('追加第 100 条', { exact: true })).toHaveCount(1);
+    const atAnchor = () =>
+      expect.poll(async () => Math.abs((await position()) - top)).toBeLessThanOrEqual(1);
+    await atAnchor();
+    await reply(101);
+    await expect(panel.getByText('追加第 101 条', { exact: true })).toHaveCount(1);
+    await atAnchor();
+    await panel.keyboard.press('Control+f');
+    const find = panel.getByLabel('搜索当前对话');
+    await find.fill('摘录');
+    await find.press('ArrowDown');
+    const current = panel.locator('.message[aria-current] p');
+    await expect(current).toContainText('摘录第 3 条');
+    await reply(102);
+    await expect(panel.locator('.message')).toHaveCount(97);
+    await expect(current).toContainText('摘录第 3 条');
+    await find.press('Escape');
+    await atAnchor();
+    await latest.click();
+    await expect(panel.getByText('追加第 102 条', { exact: true })).toBeInViewport();
+  });
+});
+
 test('panel composes, searches, copies and stops only the current channel reply', async () => {
   let live: ServerResponse | undefined;
   const messages: string[] = [];

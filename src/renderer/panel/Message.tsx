@@ -61,6 +61,7 @@ export const Message = memo(function Message({
   }, [copied]);
   return (
     <article
+      data-message-id={id}
       className={'message ' + (user ? 'user' : 'assistant')}
       aria-current={selected || undefined}
     >
