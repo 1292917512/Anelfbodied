@@ -1464,7 +1464,7 @@ test('updates only active views and resynchronizes receipts after hiding and rel
     'ready',
   );
   await panel.keyboard.press('Control+3');
-  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  await panel.getByRole('button', { name: 'MCP 接入' }).click();
   await panel.locator('.mcp-details summary').click();
   await panel.getByRole('button', { name: '显示', exact: true }).click();
   const token = panel.getByLabel('控制 Token', { exact: true });
@@ -2808,7 +2808,7 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     await openSettings();
     await panel.getByLabel('频道地址').fill(`http://127.0.0.1:${address.port}`);
     await panel.getByRole('button', { name: '保存并连接' }).click();
-    await expect(panel.locator('.connection')).toHaveText('连接失败');
+    await expect(panel.locator('.connection')).toHaveText('频道连接失败');
     await expect(panel.getByRole('alert')).toContainText('服务未启动或端口不可达');
     await expect(panel.getByText('配置已保存', { exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: '重试连接' })).toBeEnabled();
@@ -2819,7 +2819,7 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     await new Promise<void>((resolve) => server.listen(address.port, '127.0.0.1', resolve));
     await panel.getByRole('button', { name: '重试连接' }).click();
     await expect.poll(() => Boolean(stream)).toBe(true);
-    await expect(panel.locator('.connection')).toHaveText('连接中');
+    await expect(panel.locator('.connection')).toHaveText('频道连接中');
     await expect(panel.getByRole('button', { name: '正在连接…' })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '取消连接' })).toBeEnabled();
     await expect(panel.getByLabel('频道地址')).toBeDisabled();
@@ -2834,14 +2834,14 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     stream!.writeHead(200, { 'Content-Type': 'text/event-stream' });
     stream!.write(': connected\n\n');
     await expect.poll(() => Boolean(history)).toBe(true);
-    await expect(panel.locator('.connection')).toHaveText('同步历史');
+    await expect(panel.locator('.connection')).toHaveText('频道同步中');
     await expect(panel.getByRole('button', { name: '正在同步…' })).toBeDisabled();
     await expect(panel.locator('.configuration-conflict')).not.toBeVisible();
     await expect(status).toContainText('实时连接已建立');
     await panel.screenshot({ path: 'test-results/channel-syncing.png' });
     history!.setHeader('Content-Type', 'application/json');
     history!.end(JSON.stringify({ messages: [] }));
-    await expect(panel.locator('.connection')).toHaveText('已连接');
+    await expect(panel.locator('.connection')).toHaveText('频道已连接');
     await expect(panel.getByRole('button', { name: '前往对话', exact: true })).toBeEnabled();
     await panel.getByRole('button', { name: '前往对话' }).click();
     await expect(panel.getByLabel('输入消息')).toBeFocused();
@@ -2849,10 +2849,10 @@ test('channel settings distinguish failure, handshake, synchronization and recov
     await expect(panel.getByRole('alert')).not.toBeVisible();
 
     stream!.end();
-    await expect(panel.locator('.connection')).toHaveText('重连中');
+    await expect(panel.locator('.connection')).toHaveText('频道重连中');
     await expect(status).toContainText('自动重试');
     await panel.getByRole('button', { name: '停止重连' }).click();
-    await expect(panel.locator('.connection')).toHaveText('未连接');
+    await expect(panel.locator('.connection')).toHaveText('频道未连接');
     await expect(panel.getByRole('button', { name: '保存并连接' })).toBeEnabled();
   } finally {
     server.closeAllConnections();
@@ -2993,7 +2993,7 @@ test('shares only opted-in pet context, follows interaction and clears it when s
     await input.uncheck();
     await panel.getByRole('button', { name: '保存并连接' }).click();
     await expect.poll(() => deletes).toBe(1);
-    await expect(panel.locator('.connection')).toHaveText('已连接');
+    await expect(panel.locator('.connection')).toHaveText('频道已连接');
     expect(current).toBe('');
     expect(posts).toBe(0);
     expect(writes.join('')).not.toMatch(/隐私答案|仅在桌宠|test-channel-only|skills|context-ask/);
@@ -3266,7 +3266,7 @@ test('compact panel keeps edits, switches by shortcut and clears exposed credent
   await panel.getByRole('button', { name: '去连接' }).click();
   await expect(panel.getByLabel('频道地址')).toHaveValue('http://127.0.0.1:8099');
   await expect(panel.getByLabel('API Token')).toHaveValue('unsaved-example');
-  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  await panel.getByRole('button', { name: 'MCP 接入' }).click();
   const details = panel.locator('.mcp-details summary');
   await details.click();
   await panel.getByRole('button', { name: '显示', exact: true }).click();
@@ -3295,7 +3295,7 @@ test('compact panel keeps edits, switches by shortcut and clears exposed credent
   await panel.evaluate(() => window.embodied.configure({ connect: false, skillName: 'pet-x' }));
   await expect(editor).toHaveValue('切到另一个页面也不要丢\n');
   await panel.keyboard.press('Control+3');
-  await panel.getByRole('button', { name: 'MCP / 消息协议' }).click();
+  await panel.getByRole('button', { name: 'MCP 接入' }).click();
   await details.click();
   await expect(token).toHaveAttribute('type', 'password');
   await panel.evaluate(() =>
@@ -3961,7 +3961,7 @@ test('channel preserves speech and sends setup with the live MCP configuration o
     await panel.getByLabel('频道地址').fill(`http://127.0.0.1:${address.port}`);
     await expect(panel.getByLabel('技能名称', { exact: true })).toHaveValue('');
     await panel.getByRole('button', { name: '保存并连接' }).click();
-    await expect(panel.locator('.connection')).toHaveText('已连接');
+    await expect(panel.locator('.connection')).toHaveText('频道已连接');
     expect(received).toHaveLength(0);
     await panel.locator('.connection-advanced').evaluate((element) => {
       (element as HTMLDetailsElement).open = true;
@@ -4294,6 +4294,94 @@ test('MCP model library uses desktop pickers, hides paths and honors local appro
   }
 });
 
+test('one direct MCP address configures the desktop and offline chat without headers, then revokes', async () => {
+  await app.evaluate(({ clipboard, dialog }) => {
+    clipboard.writeText = async (value) => {
+      Reflect.set(globalThis, 'testAddress', value);
+    };
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  });
+  const copied = () => app.evaluate(() => String(Reflect.get(globalThis, 'testAddress')));
+  await openSettings();
+  await panel.getByRole('button', { name: 'MCP 接入', exact: true }).click();
+  const button = panel.locator('.mcp-links > .mcp-actions .primary');
+  await expect(button).toHaveText('复制本机接入地址');
+  await button.click();
+  await expect(button).toHaveText('已复制本机地址');
+  const first = await copied();
+  expect(new URL(first).origin).toBe(connection.url);
+  expect(first.includes(connection.token)).toBe(false);
+  const client = new Client({ name: 'address-only-agent', version: '1' });
+  const direct = new StreamableHTTPClientTransport(new URL(first));
+  try {
+    await client.connect(direct);
+    expect(client.getInstructions()).toContain('pet_configure_desktop');
+    expect(client.getInstructions()).toContain('pet_configure_connection');
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      client.callTool({ name, arguments: args });
+    expect(
+      (await call('pet_configure_desktop', { scale: 1.36, volume: 32 })).structuredContent,
+    ).toMatchObject({ settings: { scale: 1.36, volume: 32 } });
+    const state = await call('pet_mcp_access', { action: 'status' });
+    expect(state.structuredContent).toMatchObject({ localIssued: true });
+    expect(JSON.stringify(state).includes('abm_')).toBe(false);
+    expect((await call('pet_mcp_access', { action: 'revoke_local' })).isError).toBe(true);
+    const configured = await call('pet_configure_connection', {
+      baseUrl: 'https://conversation.example',
+      userId: 'ada',
+      sessionId: 'garden',
+      token: 'private-chat-key',
+      connect: false,
+      skillName: 'my-desktop',
+      shareContext: true,
+    });
+    expect(configured.structuredContent).toMatchObject({
+      settings: { hasToken: true, autoConnect: false, shareContext: true },
+      connection: { status: 'offline' },
+    });
+    expect(JSON.stringify(configured).includes('private-chat-key')).toBe(false);
+    await panel.getByRole('button', { name: 'Anelf 对话频道' }).click();
+    await expect(panel.getByLabel('频道地址')).toHaveValue('https://conversation.example');
+    await expect(panel.getByLabel('用户标识')).toHaveValue('ada');
+    await expect(panel.getByLabel('会话标识')).toHaveValue('garden');
+    await panel.getByRole('button', { name: 'MCP 接入', exact: true }).click();
+    await button.click();
+    await expect(button).toHaveText('已复制本机地址');
+    expect((await copied()) === first).toBe(true);
+    for (const file of [
+      'mcp-access.json',
+      'connection.json',
+      'settings.json',
+      'logs/runtime.log',
+    ]) {
+      expect((await readFile(join(data, file), 'utf8')).includes('abm_')).toBe(false);
+    }
+    expect(
+      JSON.stringify(await panel.evaluate(() => window.embodied.snapshot())).includes('abm_'),
+    ).toBe(false);
+    expect((await panel.content()).includes('abm_')).toBe(false);
+    await panel.getByRole('button', { name: '撤销本机地址' }).click();
+    await panel.getByRole('button', { name: '确认撤销' }).click();
+    await expect(panel.getByText('已撤销本机地址', { exact: true })).toBeVisible();
+    expect((await fetch(first, { headers: { 'mcp-session-id': direct.sessionId! } })).status).toBe(
+      401,
+    );
+    await button.click();
+    await expect(button).toHaveText('已复制本机地址');
+    expect((await copied()) !== first).toBe(true);
+    await panel.locator('.mcp-lan > summary').click();
+    const allow = panel.getByRole('button', { name: '开启并复制局域网地址' });
+    await expect(allow).toBeDisabled();
+    await panel.getByLabel('局域网端口').fill('80000');
+    await expect(panel.getByText('端口范围为 1024 至 65535')).toBeVisible();
+    await panel.getByLabel('仅允许此电脑访问').fill('8.8.8.8');
+    await expect(panel.getByText('请填写内网或 VPN 的 IPv4 地址')).toBeVisible();
+    await expect(allow).toBeDisabled();
+  } finally {
+    await client.close();
+  }
+});
+
 test('MCP configuration stays redacted, updates the UI and prevents stale form edits', async () => {
   await openSettings();
   const client = await connectMcp();
@@ -4352,12 +4440,13 @@ test('MCP configuration stays redacted, updates the UI and prevents stale form e
     await expect(panel.getByLabel('技能名称', { exact: true })).toHaveValue('managed-pet');
     const persisted = await readFile(join(data, 'settings.json'), 'utf8');
     expect(persisted).not.toContain('configuration-test-secret');
-    await panel.getByRole('button', { name: 'MCP / 消息协议', exact: true }).click();
+    await panel.getByRole('button', { name: 'MCP 接入', exact: true }).click();
     await app.evaluate(({ clipboard }) => {
       clipboard.writeText = async (text) => {
         (globalThis as typeof globalThis & { copiedMcp: string }).copiedMcp = text;
       };
     });
+    await panel.locator('.mcp-details summary').click();
     await panel.getByRole('button', { name: '复制 MCP 配置', exact: true }).click();
     await expect(panel.getByRole('button', { name: '已复制 MCP 配置' })).toBeVisible();
     const copied = await app.evaluate(() =>

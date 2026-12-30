@@ -22,7 +22,7 @@ export const pages = [
     icon: 'settings',
     short: '连接',
     label: '连接设置',
-    tip: '连接 Anelf 频道或复制 MCP 配置',
+    tip: '设置对话频道、复制 MCP 接入地址',
   },
   {
     id: 'appearance',

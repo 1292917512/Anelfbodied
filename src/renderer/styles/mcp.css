@@ -1,0 +1,138 @@
+.mcp-view {
+  padding: 3px 0 0;
+}
+.mcp-view .primary {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  margin: 13px 0 18px;
+}
+.mcp-view .primary svg {
+  width: 16px;
+  height: 16px;
+}
+.mcp-tools {
+  font-size: 11px;
+  margin-top: 18px;
+}
+.mcp-tools dt {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.mcp-tools dd {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.mcp-links header,
+.mcp-network-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mcp-links header {
+  margin: 6px 0 7px;
+}
+.mcp-links h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mcp-links header small,
+.mcp-network-line {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.mcp-links .hint {
+  line-height: 1.6;
+  font-size: 12px;
+}
+.mcp-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.mcp-actions .primary {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: 37px;
+  margin: 0;
+  font-size: 13px;
+}
+.link-revoke {
+  font-size: 12px;
+  color: var(--red);
+  padding: 8px 10px;
+}
+.mcp-links .mcp-privacy {
+  margin: 8px 0 14px;
+  font-size: 11.5px;
+}
+.mcp-links .mcp-confirm {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--warning-edge);
+  border-radius: 10px;
+  color: var(--warning);
+  background: var(--warning-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mcp-confirm .button-row button {
+  flex: 1;
+}
+.mcp-feedback,
+.mcp-lan small[data-active='true'] {
+  color: var(--green);
+  font-size: 12px;
+}
+.mcp-feedback {
+  display: block;
+  margin: 0 0 10px;
+}
+.mcp-network {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 30%);
+  gap: 10px;
+}
+.mcp-network label {
+  min-width: 0;
+}
+.mcp-network select,
+.mcp-network input {
+  display: block;
+  height: 36px;
+  width: 100%;
+  margin-top: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.mcp-links .mcp-issue {
+  color: var(--red);
+  font-size: 11.5px;
+  margin-top: 6px;
+}
+.mcp-links .checkbox {
+  line-height: 1.5;
+}
+.mcp-links input[type='checkbox'] {
+  margin: 0;
+}
+.mcp-live strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.mcp-links button:focus-visible,
+.mcp-details button:focus-visible {
+  scroll-margin: 10px;
+}

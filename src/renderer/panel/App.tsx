@@ -114,7 +114,7 @@ export function App() {
           <strong>{productName}</strong>
           <span className={'connection ' + connection.status} role="status">
             <i />
-            {connectionLabels[connection.status]}
+            频道{connection.status === 'syncing' ? '同步中' : connectionLabels[connection.status]}
           </span>
         </div>
         <button

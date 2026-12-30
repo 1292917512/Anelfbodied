@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AccessState } from '../../contracts/mcp-access';
+import { McpLinks } from './McpLinks';
 import { Icon } from '../components/Icon';
 
-export function McpPanel({ url, run }: { url: string; run(task: () => Promise<unknown>): void }) {
+export function McpPanel({
+  url,
+  access,
+  run,
+}: {
+  url: string;
+  access: AccessState;
+  run(task: () => Promise<unknown>): void;
+}) {
   const [token, setToken] = useState('');
   const request = useRef(0);
   const conceal = () => {
@@ -28,35 +38,39 @@ export function McpPanel({ url, run }: { url: string; run(task: () => Promise<un
   }, [copied]);
   return (
     <section className="mcp-view">
-      <label>
-        本机 MCP 地址
-        <input
-          aria-label="本机 MCP 地址"
-          readOnly
-          onClick={(event) => event.currentTarget.select()}
-          value={`${url}/mcp`}
-        />
-      </label>
-      <p className="hint">复制的配置包含控制凭据，请只粘贴到可信的 Agent 客户端。</p>
-      <button
-        className="primary"
-        onClick={() =>
-          run(async () => {
-            await window.embodied.copyMcpConfiguration();
-            setCopied(true);
-          })
-        }
-      >
-        <Icon name={copied ? 'check' : 'copy'} />
-        {copied ? '已复制 MCP 配置' : '复制 MCP 配置'}
-      </button>
+      <McpLinks access={access} run={run} />
       <details
         className="disclosure mcp-details"
         onToggle={(e) => {
           if (!e.currentTarget.open) conceal();
         }}
       >
-        <summary>连接详情</summary>
+        <summary>
+          本机手动配置 <small>使用请求头</small>
+        </summary>
+        <label>
+          本机 MCP 地址
+          <input
+            aria-label="本机 MCP 地址"
+            readOnly
+            onClick={(event) => event.currentTarget.select()}
+            value={`${url}/mcp`}
+          />
+        </label>
+        <p className="hint">此地址需要 Authorization 请求头。配置含控制凭据，请妥善保管。</p>
+        <button
+          className="primary"
+          onClick={() =>
+            run(async () => {
+              await window.embodied.copyMcpConfiguration();
+              setCopied(true);
+            })
+          }
+        >
+          <Icon name={copied ? 'check' : 'copy'} />
+          {copied ? '已复制 MCP 配置' : '复制 MCP 配置'}
+        </button>
+
         <div className="token-control">
           <label htmlFor="local-mcp-token">控制 Token</label>
           <div className="secret">
@@ -84,8 +98,12 @@ export function McpPanel({ url, run }: { url: string; run(task: () => Promise<un
             </button>
           </div>
         </div>
-        <p className="hint">Streamable HTTP，仅允许本机访问。配置含控制凭据。</p>
+        <p className="hint">本机地址与控制 Token 配套使用。撤销专用地址不会停用此配置。</p>
         <dl className="mcp-tools">
+          <dt>pet_desktop_state / pet_configure_desktop</dt>
+          <dd>查看和修改形象、大小、声音及行为。</dd>
+          <dt>pet_configure_connection</dt>
+          <dd>配置对话频道、用户、会话及启动偏好。</dd>
           <dt>pet_capabilities</dt>
           <dd>发现当前模型动作及行为映射。</dd>
           <dt>pet_execute / pet_cancel</dt>
@@ -93,7 +111,7 @@ export function McpPanel({ url, run }: { url: string; run(task: () => Promise<un
           <dt>pet_state</dt>
           <dd>查询执行回执，查询不会重新播放动作。</dd>
         </dl>
-        <p className="hint">HTTP 消息协议与 MCP 共用执行入口。附加业务工具由接入模块注册。</p>
+        <p className="hint">本机 HTTP 消息协议使用相同的控制 Token。</p>
       </details>
     </section>
   );

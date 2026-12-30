@@ -1,6 +1,7 @@
 @import url('./theme.css');
 @import url('./styles/base.css');
 @import url('./styles/panel.css');
+@import url('./styles/mcp.css');
 @import url('./styles/conversation.css');
 @import url('./styles/receipts.css');
 @import url('./styles/appearance.css');

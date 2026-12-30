@@ -189,7 +189,7 @@ export function ConnectionForm({
             <p id="address-hint" className="hint">
               {baseline.settings.hasToken && differentHost
                 ? '地址已更改，原 Token 不会带到新频道。'
-                : '请填写 Anelf 的 HTTP API 频道地址。'}
+                : '用于收发对话，填写 Anelf 的 HTTP API 频道地址。'}
             </p>
           )}
           <label>
@@ -263,30 +263,8 @@ export function ConnectionForm({
           </p>
           <details className="disclosure connection-advanced">
             <summary>
-              更多选项 <small>启动 · 会话 · 技能 · 凭据</small>
+              更多选项 <small>会话 · 技能 · 启动 · 凭据</small>
             </summary>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={form.autoConnect}
-                onChange={(event) => setForm({ ...form, autoConnect: event.target.checked })}
-              />
-              启动时自动连接频道
-            </label>
-            <p className="hint">关闭后仍可从面板或 MCP 连接此频道。</p>
-            {hasToken && (
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={clearToken}
-                  onChange={(event) => {
-                    if (event.target.checked) update('token', '');
-                    setClearToken(event.target.checked);
-                  }}
-                />
-                清除已保存的 Token
-              </label>
-            )}
             <div className="form-row">
               <label>
                 用户标识
@@ -329,6 +307,28 @@ export function ConnectionForm({
               warning
             ) : (
               <p className="hint">留空使用 {defaultSkillName}。</p>
+            )}
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.autoConnect}
+                onChange={(event) => setForm({ ...form, autoConnect: event.target.checked })}
+              />
+              启动时自动连接频道
+            </label>
+            <p className="hint">关闭后仍可从面板或 MCP 连接此频道。</p>
+            {hasToken && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={clearToken}
+                  onChange={(event) => {
+                    if (event.target.checked) update('token', '');
+                    setClearToken(event.target.checked);
+                  }}
+                />
+                清除已保存的 Token
+              </label>
             )}
             <p className="hint">
               Token {snapshot.secureStorage ? '由系统加密保存' : '仅保留在本次运行内'}。

@@ -19,20 +19,20 @@ export function SettingsPanel({
   }, [active]);
   return (
     <div className="settings-view">
-      <div className="segmented" role="group" aria-label="连接方式">
+      <div className="segmented" role="group" aria-label="对话与 Agent 接入">
         <button
           aria-pressed={source === 'anelf'}
           className={source === 'anelf' ? 'selected' : ''}
           onClick={() => setSource('anelf')}
         >
-          Anelf 频道
+          Anelf 对话频道
         </button>
         <button
           aria-pressed={source === 'mcp'}
           className={source === 'mcp' ? 'selected' : ''}
           onClick={() => setSource('mcp')}
         >
-          MCP / 消息协议
+          MCP 接入
         </button>
       </div>
       {snapshot.controlNotice && (
@@ -55,7 +55,7 @@ export function SettingsPanel({
       </div>
       <div hidden={source !== 'mcp'}>
         {active && snapshot.visible && source === 'mcp' && (
-          <McpPanel url={snapshot.apiUrl} run={run} />
+          <McpPanel url={snapshot.apiUrl} access={snapshot.mcpAccess} run={run} />
         )}
       </div>
       <details className="disclosure">
