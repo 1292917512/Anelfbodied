@@ -45,6 +45,18 @@ export class McpAccess extends EventEmitter {
   private revision = randomUUID();
   private pending?: Promise<void>;
   private closed = false;
+  private readonly sessions = { local: 0, lan: 0 };
+  private scheduled = false;
+
+  sessionsChanged(scope: 'local' | 'lan', count: number) {
+    this.sessions[scope] = count;
+    if (this.scheduled || this.closed) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      if (!this.closed) this.emit('state');
+    });
+  }
 
   constructor(
     private readonly key: string,
@@ -78,9 +90,16 @@ export class McpAccess extends EventEmitter {
     return {
       revision: this.revision,
       localIssued: !!local,
+      localSessions: local ? this.sessions.local : 0,
       interfaces: this.interfaces(),
       transport: this.runtime.transport,
-      lan: lan && { ...lan.settings, active: !!this.remote, secure: lan.secure, issue: this.issue },
+      lan: lan && {
+        ...lan.settings,
+        active: !!this.remote,
+        secure: lan.secure,
+        issue: this.issue,
+        sessions: this.remote ? this.sessions.lan : 0,
+      },
       notice: this.notice,
     };
   }

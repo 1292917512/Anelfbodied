@@ -15,10 +15,10 @@ export function createMcpAccess(
   controller: ControlService,
   extensions: () => readonly McpExtension[],
 ) {
-  const localLink = new McpLink();
+  const localLink = new McpLink((count) => access.sessionsChanged('local', count));
   const cert = process.env.EMBODIED_MCP_TLS_CERT;
   const privateKey = process.env.EMBODIED_MCP_TLS_KEY;
-  const access = new McpAccess(key, {
+  const access: McpAccess = new McpAccess(key, {
     local: localLink,
     transport:
       cert && privateKey
@@ -40,7 +40,7 @@ export function createMcpAccess(
     },
     save: (grants) => replaceFile(file, JSON.stringify(grants)),
     async listen(settings) {
-      const link = new McpLink();
+      const link = new McpLink((count) => access.sessionsChanged('lan', count));
       const tls =
         cert && privateKey
           ? { cert: readFileSync(cert), key: readFileSync(privateKey) }

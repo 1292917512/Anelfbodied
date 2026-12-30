@@ -17,6 +17,53 @@ function sdk(url: string, headers?: Record<string, string>) {
   return { client, transport };
 }
 
+it('reclaims abandoned sessions at the limit and keeps live SDK work connected', async () => {
+  const sizes: number[] = [];
+  const link = new McpLink((count) => sizes.push(count));
+  const controller = new Controller(
+    { execute: async () => ({ outcome: 'completed' }) },
+    new Journal(),
+  );
+  const local = await startServer(controller, token, 0, [], link);
+  const url = local.url + direct;
+  const { client, transport } = sdk(url);
+  link.replace(direct);
+  try {
+    await client.connect(transport);
+    await client.listTools();
+    for (let i = 0; i < 20; i++) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: i,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'abandoned', version: '1' },
+          },
+        }),
+      });
+      expect(response.ok).toBe(true);
+      await response.text();
+    }
+    expect(Math.max(...sizes)).toBe(16);
+    expect((await client.listTools()).tools).toHaveLength(4);
+    await transport.terminateSession();
+    link.replace();
+    expect(sizes.at(-1)).toBe(0);
+  } finally {
+    await client.close();
+    await local.close();
+    await controller.close();
+  }
+});
+
 it('authenticates an exact local link before parsing, isolates sessions and revokes in-flight work', async () => {
   const link = new McpLink();
   const controller = new Controller(

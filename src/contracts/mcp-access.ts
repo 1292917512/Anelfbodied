@@ -46,8 +46,9 @@ export type AccessRequest = z.infer<typeof accessRequestSchema>;
 export interface AccessState {
   revision: string;
   localIssued: boolean;
+  localSessions: number;
   interfaces: string[];
   transport: 'http' | 'https' | 'incomplete';
-  lan?: LanSettings & { active: boolean; secure: boolean; issue?: string };
+  lan?: LanSettings & { active: boolean; secure: boolean; issue?: string; sessions: number };
   notice?: string;
 }

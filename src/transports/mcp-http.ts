@@ -26,6 +26,9 @@ export function mountMcp(
   let initializing = 0;
   let closing = false;
   let generation = 0;
+  const remove = (id?: string) => {
+    if (id && sessions.delete(id)) link?.sessionsChanged(sessions.size);
+  };
   const open = new Set<Response>();
   const reset = async () => {
     generation++;
@@ -63,11 +66,11 @@ export function mountMcp(
       }
       session.touched = Date.now();
       session.active++;
-      try {
-        await session.transport.handleRequest(req, res, req.body);
-      } finally {
+      res.once('close', () => {
         session.active--;
-      }
+        session.touched = Date.now();
+      });
+      await session.transport.handleRequest(req, res, req.body);
       return;
     }
     if (req.method !== 'POST' || !isInitializeRequest(req.body)) {
@@ -75,8 +78,15 @@ export function mountMcp(
       return;
     }
     if (sessions.size + initializing >= 16) {
-      res.status(503).json({ error: 'MCP session capacity reached' });
-      return;
+      // A crashed client may never send DELETE. Reclaim only idle sessions, oldest first.
+      const idle = [...sessions.values()]
+        .filter((s) => !s.active)
+        .sort((a, b) => a.touched - b.touched)[0];
+      if (!idle) {
+        res.status(503).json({ error: 'MCP session capacity reached' });
+        return;
+      }
+      void idle.close().catch(() => {});
     }
     initializing++;
     const mcp = createMcp(controller, 'external', extensions);
@@ -90,12 +100,13 @@ export function mountMcp(
             return;
           }
           sessions.set(id, session);
+          link?.sessionsChanged(sessions.size);
         },
       }),
       touched: Date.now(),
-      active: 0,
+      active: 1,
       close: async () => {
-        if (session.transport.sessionId) sessions.delete(session.transport.sessionId);
+        remove(session.transport.sessionId);
         await mcp.close();
       },
     };
@@ -105,11 +116,12 @@ export function mountMcp(
       const onclose = session.transport.onclose;
       session.transport.onclose = () => {
         onclose?.();
-        if (session.transport.sessionId) sessions.delete(session.transport.sessionId);
+        remove(session.transport.sessionId);
       };
       await session.transport.handleRequest(req, res, req.body);
     } finally {
       initializing--;
+      session.active--;
       if (!session.transport.sessionId) await session.close();
     }
   };

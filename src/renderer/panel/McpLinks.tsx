@@ -119,6 +119,11 @@ export function McpLinks({ access, run }: Props) {
         {localIssued && revoke('local')}
       </div>
       <p className="hint mcp-privacy">地址含控制权限，请勿粘贴到聊天或公开分享。</p>
+      {access.localSessions > 0 && (
+        <p className="mcp-feedback" role="status" title="会话在客户端结束或闲置超时后释放">
+          本机地址已建立 {access.localSessions} 个 MCP 会话
+        </p>
+      )}
       {access.notice && (
         <p className="connection-recovery" role="alert">
           {access.notice}
@@ -140,7 +145,13 @@ export function McpLinks({ access, run }: Props) {
         <summary>
           另一台电脑
           <small data-active={!!lan?.active}>
-            {lan?.active ? '局域网已开启' : lan ? '需要处理' : '局域网已关闭'}
+            {lan?.active
+              ? lan.sessions > 0
+                ? `局域网 · ${lan.sessions} 个会话`
+                : '局域网已开启'
+              : lan
+                ? '需要处理'
+                : '局域网已关闭'}
           </small>
         </summary>
         {lan?.active ? (

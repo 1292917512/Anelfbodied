@@ -1814,6 +1814,43 @@ test('stdio MCP shares the running desktop instance', async () => {
   }
 });
 
+test('stdio accepts an address-only connection and releases its session on close', async () => {
+  await openSettings();
+  await app.evaluate(({ clipboard }) => {
+    clipboard.writeText = async (value) => {
+      Reflect.set(globalThis, 'gatewayAddress', value);
+    };
+  });
+  await panel.evaluate(() => window.embodied.mcpAccess({ action: 'copy_local' }));
+  const target = await app.evaluate(() => String(Reflect.get(globalThis, 'gatewayAddress')));
+  const client = new Client({ name: 'stdio-direct', version: '1' });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['dist/host/stdio.js'],
+    env: { EMBODIED_MCP_URL: target },
+  });
+  await client.connect(transport);
+  try {
+    expect(client.getInstructions()).toContain('pet_configure_connection');
+    const reply = await client.callTool({
+      name: 'pet_configure_desktop',
+      arguments: { volume: 55 },
+    });
+    expect(reply.structuredContent).toMatchObject({ settings: { volume: 55 } });
+    expect((await panel.evaluate(() => window.embodied.snapshot())).sound.volume).toBe(55);
+    expect((await panel.evaluate(() => window.embodied.snapshot())).mcpAccess.localSessions).toBe(
+      1,
+    );
+  } finally {
+    await client.close();
+  }
+  await expect
+    .poll(
+      async () => (await panel.evaluate(() => window.embodied.snapshot())).mcpAccess.localSessions,
+    )
+    .toBe(0);
+});
+
 test('answers consecutive Agent questions in a compact panel while the pet stays hidden', async () => {
   await openSettings();
   await panel.keyboard.press('Control+1');
@@ -4315,6 +4352,7 @@ test('one direct MCP address configures the desktop and offline chat without hea
   const direct = new StreamableHTTPClientTransport(new URL(first));
   try {
     await client.connect(direct);
+    await expect(panel.getByText('本机地址已建立 1 个 MCP 会话')).toBeVisible();
     expect(client.getInstructions()).toContain('pet_configure_desktop');
     expect(client.getInstructions()).toContain('pet_configure_connection');
     const call = (name: string, args: Record<string, unknown> = {}) =>
@@ -4363,6 +4401,7 @@ test('one direct MCP address configures the desktop and offline chat without hea
     await panel.getByRole('button', { name: '撤销本机地址' }).click();
     await panel.getByRole('button', { name: '确认撤销' }).click();
     await expect(panel.getByText('已撤销本机地址', { exact: true })).toBeVisible();
+    await expect(panel.getByText('本机地址已建立 1 个 MCP 会话')).toHaveCount(0);
     expect((await fetch(first, { headers: { 'mcp-session-id': direct.sessionId! } })).status).toBe(
       401,
     );
