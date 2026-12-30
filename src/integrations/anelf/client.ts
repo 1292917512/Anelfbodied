@@ -99,6 +99,11 @@ export class AnelfClient extends EventEmitter {
     )
       return target;
   }
+  /** MCP status reads and connection checks never need to clone chat history. */
+  overview() {
+    const { status, detail, busy, context } = this.state;
+    return { status, detail, busy, context };
+  }
   live() {
     const { status, detail, draft, busy, turnError } = this.state;
     return {

@@ -1,3 +1,4 @@
+import { replaceFile } from '../storage/replace-file';
 import {
   existsSync,
   lstatSync,
@@ -126,8 +127,7 @@ export class SkinCatalog {
     const selected = appearanceSchema.parse(input);
     if (!this.packs.has(selected.skinId)) throw new Error('皮肤不存在');
     if (this.selected.skinId === selected.skinId && this.selected.scale === selected.scale) return;
-    writeFileSync(`${this.settings}.tmp`, JSON.stringify(selected), { mode: 0o600 });
-    renameSync(`${this.settings}.tmp`, this.settings);
+    replaceFile(this.settings, JSON.stringify(selected));
     this.selected = selected;
   }
   import(directory: string): string {
@@ -192,9 +192,7 @@ export class SkinCatalog {
       throw new Error('皮肤目录已存在，不能覆盖');
     if (!existed) mkdirSync(directory);
     try {
-      const temp = join(directory, 'source.json.tmp');
-      writeFileSync(temp, JSON.stringify(reference, null, 2));
-      renameSync(temp, join(directory, 'source.json'));
+      replaceFile(join(directory, 'source.json'), JSON.stringify(reference, null, 2));
       this.packs.set(pack.skin.id, pack);
     } catch (error) {
       if (!existed) rmSync(directory, { recursive: true, force: true });

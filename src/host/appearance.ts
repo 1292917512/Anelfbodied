@@ -27,7 +27,13 @@ export function registerAppearance(
 ) {
   const { panel, skins, library, sources, control, activate, preferences } = context;
   const select = (skinId: string) => {
-    skins.select({ skinId, scale: skins.selection().scale });
+    try {
+      skins.select({ skinId, scale: skins.selection().scale });
+    } catch {
+      // Import/link is already durable. Publish the new catalog even when selection failed.
+      preferences.catalogChanged(false);
+      throw new Error('形象已添加，但未能保存当前选择。请检查数据目录的写入权限。');
+    }
     preferences.catalogChanged(true);
   };
   let choosing = false;

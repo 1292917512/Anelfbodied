@@ -7,7 +7,7 @@ import { McpLink } from '../transports/mcp-link';
 import { startLanServer } from '../transports/http';
 import type { McpExtension } from '../transports/mcp-extension';
 import type { ControlService } from '../runtime/ports';
-import { replaceFile } from './local-control';
+import { replaceFile } from '../storage/replace-file';
 
 export function createMcpAccess(
   file: string,

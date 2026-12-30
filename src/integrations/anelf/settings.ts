@@ -1,11 +1,5 @@
-import {
-  constants,
-  copyFileSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-} from 'node:fs';
+import { constants, copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { replaceFile } from '../../storage/replace-file';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { connectionSchema, type ConnectionConfig } from './schema';
@@ -26,15 +20,7 @@ const settingsSchema = z.object({
 export class Settings {
   readonly installation: string = randomUUID();
   private recovery?: SettingsView['recovery'];
-  private config: ConnectionConfig = {
-    baseUrl: 'http://127.0.0.1:8091',
-    token: '',
-    userId: 'desktop_pet',
-    sessionId: 'companion',
-    autoConnect: true,
-    skillName: '',
-    shareContext: false,
-  };
+  private config: ConnectionConfig = connectionSchema.parse({ baseUrl: 'http://127.0.0.1:8091' });
   constructor(
     private readonly file: string,
     private readonly codec: SecretCodec,
@@ -73,6 +59,7 @@ export class Settings {
     const { clearToken, ...next } = connectionSchema
       .extend({ clearToken: z.boolean().default(false) })
       .parse(input);
+    if (clearToken && next.token) throw new Error('不能同时填写和清除频道 Token');
     if (clearToken) next.token = '';
     else if (!next.token && next.baseUrl === this.config.baseUrl) {
       if (this.recovery === 'locked' || this.recovery === 'temporary')
@@ -80,26 +67,23 @@ export class Settings {
       next.token = this.config.token;
     }
     const { token, ...connection } = next;
-    const secret =
-      token && this.codec.available() ? this.codec.encrypt(token).toString('base64') : undefined;
-    writeFileSync(
-      `${this.file}.tmp`,
-      JSON.stringify({
+    try {
+      const secret =
+        token && this.codec.available() ? this.codec.encrypt(token).toString('base64') : undefined;
+      const value = JSON.stringify({
         version: 1,
         connection,
         secret,
         requiresToken: token && !secret ? true : undefined,
         installation: this.installation,
-      }),
-      {
-        mode: 0o600,
-        flush: true,
-      },
-    );
-    if (this.recovery === 'invalid' && existsSync(this.file)) {
-      copyFileSync(this.file, `${this.file}.${randomUUID()}.bak`, constants.COPYFILE_EXCL);
+      });
+      if (this.recovery === 'invalid' && existsSync(this.file)) {
+        copyFileSync(this.file, `${this.file}.${randomUUID()}.bak`, constants.COPYFILE_EXCL);
+      }
+      replaceFile(this.file, value);
+    } catch {
+      throw new Error('无法保存频道配置，请检查凭据存储及数据目录的写入权限');
     }
-    renameSync(`${this.file}.tmp`, this.file);
     this.config = next;
     this.recovery = undefined;
   }

@@ -17,7 +17,7 @@ export const configureConnectionSchema = z
     shareContext: connectionSchema.shape.shareContext.removeDefault().optional(),
     clearToken: z.boolean().optional(),
     connect: z.boolean().default(true),
-    expectedRevision: z.string().optional(),
+    expectedRevision: z.uuid().optional(),
   })
   .strict();
 export type ConfigureConnection = z.input<typeof configureConnectionSchema>;

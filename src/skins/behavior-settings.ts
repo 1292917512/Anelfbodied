@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync, statSync } from 'node:fs';
+import { replaceFile } from '../storage/replace-file';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
 import type { Skin } from '../model/schema';
 import type { BehaviorRegistry } from '../behavior/registry';
@@ -76,8 +77,7 @@ export class BehaviorPreferences {
   private save(skins: typeof this.skins): void {
     const serialized = JSON.stringify({ version: 1, skins });
     if (Buffer.byteLength(serialized) > 256_000) throw new Error('行为配置超出容量');
-    writeFileSync(`${this.file}.tmp`, serialized, { mode: 0o600 });
-    renameSync(`${this.file}.tmp`, this.file);
+    replaceFile(this.file, serialized);
     this.skins = skins;
   }
 }

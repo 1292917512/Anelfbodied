@@ -9,7 +9,6 @@ import {
   type SettingsView,
 } from './contracts';
 import type { ConnectionConfig } from './schema';
-import type { ConnectionState } from '../../contracts/channel';
 import { resolveSkillName } from './skill';
 
 interface SettingsStore {
@@ -18,7 +17,7 @@ interface SettingsStore {
   save(input: unknown): void;
 }
 interface Channel {
-  snapshot(): ConnectionState;
+  overview(): ConnectionOverview['connection'];
   clearConversation(): void;
   checkAccess(signal?: AbortSignal): Promise<AccessReport>;
   connect(config: ConnectionConfig, signal?: AbortSignal): Promise<void>;
@@ -54,20 +53,19 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
     return Boolean(this.active);
   }
   snapshot(): ConnectionOverview {
-    const { status, detail, busy, context } = this.channel.snapshot();
     const settings = this.settings.view();
     return {
       settings,
       effectiveSkill: resolveSkillName(settings.skillName),
       revision: this.revision,
       updating: this.updating,
-      connection: { status, detail, busy, context },
+      connection: this.channel.overview(),
     };
   }
   async check(signal?: AbortSignal): Promise<AccessReport> {
     if (this.closed || this.updating) throw new Error('请等待连接配置完成');
     signal?.throwIfAborted();
-    if (this.channel.snapshot().status !== 'online')
+    if (this.channel.overview().status !== 'online')
       return {
         skillName: resolveSkillName(this.settings.view().skillName),
         status: 'offline',
@@ -75,7 +73,7 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       };
     const revision = this.revision;
     const report = await this.channel.checkAccess(signal);
-    if (this.updating || revision !== this.revision || this.channel.snapshot().status !== 'online')
+    if (this.updating || revision !== this.revision || this.channel.overview().status !== 'online')
       throw new Error('连接已变化，请重新检查');
     return report;
   }
@@ -84,7 +82,7 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
     return this.run(async (signal) => {
       if (expectedRevision && expectedRevision !== this.revision)
         throw new Error('连接配置已变化，请读取最新配置后重试');
-      if (this.channel.snapshot().busy) throw new Error('频道正在回复，请先停止当前会话再修改连接');
+      if (this.channel.overview().busy) throw new Error('频道正在回复，请先停止当前会话再修改连接');
       const previous = this.settings.get();
       const recovery = this.settings.view().recovery;
       if (recovery === 'invalid' && !patch.baseUrl)
@@ -100,7 +98,6 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
         (key) => previous[key] === next[key],
       );
       next.shareContext = patch.shareContext ?? (sameTarget && previous.shareContext);
-      if (!connect) await this.channel.disconnect();
       signal.throwIfAborted();
       this.settings.save(next);
       const saved = this.settings.get();
@@ -118,8 +115,9 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
         this.channel.clearConversation();
       }
       this.emit('state');
-      if (connect && (reconnect || this.channel.snapshot().status !== 'online'))
-        await this.connect(signal);
+      // An offline save must not drop an existing conversation on a storage error.
+      if (!connect) await this.channel.disconnect();
+      else if (reconnect || this.channel.overview().status !== 'online') await this.connect(signal);
     }, signal);
   }
   async control(action: ConnectionAction, signal?: AbortSignal): Promise<ConnectionOverview> {
@@ -129,13 +127,13 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       if (
         this.updating ||
         !this.settings.view().shareContext ||
-        this.channel.snapshot().status !== 'online'
+        this.channel.overview().status !== 'online'
       )
         throw new Error('请先连接已启用状态同步的频道');
       const target = this.revision;
       await this.channel.retryContext();
       signal?.throwIfAborted();
-      if (this.updating || this.revision !== target || this.channel.snapshot().status !== 'online')
+      if (this.updating || this.revision !== target || this.channel.overview().status !== 'online')
         throw new Error('连接已变化，请重新检查');
       return this.snapshot();
     }
@@ -148,8 +146,8 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
       if (action === 'disconnect') await this.channel.disconnect();
       else if (action === 'stop') await this.channel.stop(signal);
       else {
-        if (this.channel.snapshot().status === 'online') return;
-        if (this.channel.snapshot().busy)
+        if (this.channel.overview().status === 'online') return;
+        if (this.channel.overview().busy)
           throw new Error('频道正在回复，请先停止当前会话再重新连接');
         await this.connect(signal);
       }
@@ -167,7 +165,7 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
         else resolve();
       };
       const changed = () => {
-        if (['online', 'error'].includes(this.channel.snapshot().status)) done();
+        if (['online', 'error'].includes(this.channel.overview().status)) done();
       };
       const aborted = () => done(signal.reason);
       this.channel.on('state', changed);

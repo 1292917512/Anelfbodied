@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { replaceFile } from '../storage/replace-file';
+import { existsSync, readFileSync } from 'node:fs';
 import { soundSchema, volumeSchema, type SoundSettings } from '../contracts/desktop';
 
 /** Keep the last audible level when muting. A damaged file must not unexpectedly enable sound. */
@@ -26,8 +27,7 @@ export class SoundPreferences {
     const next = soundSchema.parse(input);
     if (next.muted === this.current.muted && next.volume === this.current.volume) return;
     try {
-      writeFileSync(this.file + '.tmp', JSON.stringify(next), { mode: 0o600 });
-      renameSync(this.file + '.tmp', this.file);
+      replaceFile(this.file, JSON.stringify(next));
     } catch {
       throw new Error('无法保存桌宠音量，请检查数据目录的写入权限');
     }

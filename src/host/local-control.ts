@@ -1,26 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import {
-  constants,
-  copyFileSync,
-  existsSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { constants, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { replaceFile } from '../storage/replace-file';
 import { z } from 'zod';
 
 const defaultPort = 46187;
-export function replaceFile(file: string, value: string) {
-  const temp = file + '.' + randomUUID() + '.tmp';
-  try {
-    writeFileSync(temp, value, { mode: 0o600, flag: 'wx', flush: true });
-    renameSync(temp, file);
-  } finally {
-    rmSync(temp, { force: true });
-  }
-}
 
 /** Do not rewrite a working credential or resurrect a deleted one from a stale connection file. */
 export function localCredential(directory: string) {

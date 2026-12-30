@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { replaceFile } from '../storage/replace-file';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { ModelLibrarySnapshot, ModelSourceProvider, ModelReference } from '../model/source';
@@ -85,8 +86,7 @@ export class ModelLibrary {
     return this.pending;
   }
   private save(roots: ModelLibrarySnapshot['roots']) {
-    writeFileSync(`${this.file}.tmp`, JSON.stringify(roots, null, 2));
-    renameSync(`${this.file}.tmp`, this.file);
+    replaceFile(this.file, JSON.stringify(roots, null, 2));
     this.roots = roots;
     this.state.configured = true;
     this.freshUntil = 0;

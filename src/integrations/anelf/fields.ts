@@ -3,6 +3,13 @@ import { containsMcpCredential } from '../../shared/mcp-configuration';
 
 export const userPattern = /^[^#\s]+$/;
 export const skillPattern = /^$|^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/;
+export const validToken = (token: string) =>
+  token.trim() === token &&
+  [...token].every((char) => {
+    const code = char.charCodeAt(0);
+    return code >= 32 && code <= 126;
+  });
+export const tokenHint = '请检查频道 Token，去掉首尾空格、换行和非英文符号。';
 export function canonicalAddress(input: string) {
   const address = input.trim();
   return validChannelAddress(address) ? new URL(address).href.replace(/\/$/, '') : undefined;
@@ -21,6 +28,7 @@ export function fieldError(form: Fields): { field: keyof Fields; message: string
     };
   if (form.token.length > 4096)
     return { field: 'token', message: 'Token 太长，请检查是否误贴了整段配置。' };
+  if (!validToken(form.token)) return { field: 'token', message: tokenHint };
   if (!userPattern.test(form.userId) || form.userId.length > 128)
     return { field: 'userId', message: '用户标识需要 1 到 128 个字符，不能包含空格或 #。' };
   if (!form.sessionId.trim() || form.sessionId.length > 128)

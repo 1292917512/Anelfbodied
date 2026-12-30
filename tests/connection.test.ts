@@ -1,7 +1,14 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ConnectionService } from '../src/integrations/anelf/connection';
 import { Settings } from '../src/integrations/anelf/settings';
@@ -24,7 +31,7 @@ class Channel extends EventEmitter {
   async checkAccess(): Promise<AccessReport> {
     return { status: 'unbound', skillName: 'my-skill', message: '请绑定 MCP 服务。' };
   }
-  snapshot(): ConnectionState {
+  overview(): ConnectionState {
     return {
       status: this.status,
       detail: this.status === 'error' ? '认证失败' : '',
@@ -80,6 +87,32 @@ describe('shared connection management', () => {
     }
     expect(service.snapshot().settings.hasToken).toBe(false);
   });
+  it('leaves the active conversation and credentials intact if an offline edit cannot be committed', async () => {
+    const { service, settings, file, channel } = fixture();
+    const live = await service.configure({ userId: 'original', token: 'previous-key' });
+    const conversation = service.conversationKey;
+    const rejected = [
+      { token: 'contains\r\nnewlines' },
+      { token: 'foo\u0000bar' },
+      { token: 'a-new-key', clearToken: true },
+      { expectedRevision: '' },
+    ];
+    for (const request of rejected) {
+      await expect(service.configure({ ...request, connect: false })).rejects.toThrow();
+      expect(service.snapshot()).toEqual(live);
+    }
+    renameSync(file, file + '.before');
+    mkdirSync(file);
+    await expect(service.configure({ userId: 'changed', connect: false })).rejects.toThrow(
+      '无法保存频道配置',
+    );
+    expect(readdirSync(dirname(file)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    expect(settings.get().token).toBe('previous-key');
+    expect(service.conversationKey).toBe(conversation);
+    expect(channel.connections).toBe(1);
+    expect(service.snapshot()).toEqual(live);
+  });
+
   it('only retries context for the opted-in live conversation', async () => {
     const { service, channel } = fixture();
     await service.configure({ baseUrl: 'https://example.test' });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { validChannelAddress } from './address';
-import { userPattern, skillPattern } from './fields';
+import { userPattern, skillPattern, validToken, tokenHint } from './fields';
 import { containsMcpCredential } from '../../shared/mcp-configuration';
 
 const conversationField = (value: string) => !containsMcpCredential(value);
@@ -12,7 +12,12 @@ export const connectionSchema = z.object({
     .trim()
     .refine(validChannelAddress, '请使用完整的 HTTP(S) 频道地址，去掉凭据、查询参数和片段')
     .transform((value) => new URL(value).href.replace(/\/$/, '')),
-  token: z.string().max(4096).refine(conversationField, credentialHint).default(''),
+  token: z
+    .string()
+    .max(4096)
+    .refine(validToken, tokenHint)
+    .refine(conversationField, credentialHint)
+    .default(''),
   userId: z
     .string()
     .min(1)

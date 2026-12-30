@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { replaceFile } from '../storage/replace-file';
+import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { petPlacementSchema } from '../contracts/pointer';
 import { defaultPlacement, fullModelBounds, type PetPlacement } from '../shared/geometry';
@@ -41,6 +42,5 @@ export function savePlacement(
   point: PetPlacement,
 ) {
   const data = savedPlacement.parse({ version: 1, displayId, skinId, point });
-  writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
-  renameSync(file + '.tmp', file);
+  replaceFile(file, JSON.stringify(data));
 }

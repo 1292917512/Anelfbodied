@@ -1,5 +1,5 @@
 import { afterEach, it, expect, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DesktopSettings } from '../src/application/desktop-settings';
@@ -39,6 +39,7 @@ it('shares one revision and only commits changed values across preferences', () 
   const committed = settings.revision;
   expect(changed).toHaveBeenCalledOnce();
   expect(settings.snapshot()).toMatchObject(input);
+  expect(readdirSync(data).some((name) => name.endsWith('.tmp'))).toBe(false);
   expect(fixture(data).settings.snapshot()).toMatchObject(input);
   settings.configure(input);
   expect(settings.revision).toBe(committed);
@@ -72,7 +73,7 @@ it('rejects invalid multi-property patches before changing a single setting', ()
 it('rolls back appearance and audio when the final store cannot be written', () => {
   const { settings, changed, data } = fixture();
   const before = settings.snapshot();
-  mkdirSync(join(data, 'behaviors.json.tmp'));
+  mkdirSync(join(data, 'behaviors.json'));
   expect(() => settings.configure({ scale: 2, volume: 23, bindings: { idle: '' } })).toThrow(
     '无法保存',
   );
