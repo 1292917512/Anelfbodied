@@ -27,7 +27,9 @@ import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
 import { createRendererDriver, PanelQuestions } from './renderer-driver';
 import { connectViews } from './view-state';
-import { SoundPreferences, volumeSchema } from './sound';
+import { SoundPreferences } from './sound';
+import { volumeSchema } from '../contracts/desktop';
+import { DesktopSettings } from '../application/desktop-settings';
 import { messageComposer } from './message-composer';
 import { diagnostics } from './diagnostics';
 import { createDesktop } from './desktop';
@@ -218,6 +220,13 @@ async function start(): Promise<void> {
   pet.on('show', syncContext);
   pet.on('hide', syncContext);
   const connection = new ConnectionService(settings, anelf);
+  const preferences = new DesktopSettings({ skins, behaviors, sound }, (change) => {
+    if (change.scale !== undefined) desktop.scale(change.scale);
+    if (change.activation) activateModel();
+    else if (change.bindings) controller.models.bindings(currentAppearance().skin.bindings);
+    else if (change.catalog || change.scale !== undefined) views.publishAppearance();
+    if (change.sound) views.publishSound();
+  });
   const { local, fallback } = await bindControl(process.env.EMBODIED_PORT, (port) =>
     startServer(controller, apiToken, port, [anelfMcp(connection)]),
   );
@@ -237,6 +246,7 @@ async function start(): Promise<void> {
     sound,
     questions,
     apiUrl: local.url,
+    preferences,
     controlNotice: notice,
     dataDirectory: storage.data,
     secureStorage:
@@ -271,10 +281,7 @@ async function start(): Promise<void> {
       return action(input);
     });
   handle('app:snapshot', views.snapshot);
-  handle('app:volume', (value) => {
-    sound.set(volumeSchema.parse(value));
-    views.publishSound();
-  });
+  handle('app:preferences', (input) => preferences.configure(input));
   handle('app:configure', (input) => connection.configure(input));
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
@@ -408,14 +415,12 @@ async function start(): Promise<void> {
     panel,
     skins,
     behaviors,
-    bindingsChanged: (bindings) => controller.models.bindings(bindings),
+    preferences,
     library,
     sources: modelSources,
     control: controller,
     dismissReply: () => anelf.dismissReply(),
     activate: activateModel,
-    publish: views.publishAppearance,
-    scale: (value) => desktop.scale(value),
   });
   handle('app:open-location', async (input) => {
     const location = z.enum(['data', 'skins', 'skin-guide']).parse(input);

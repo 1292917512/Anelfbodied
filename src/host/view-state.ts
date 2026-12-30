@@ -13,6 +13,7 @@ import type { SkinCatalog } from '../skins/catalog';
 import type { Updater } from '../updates/updater';
 import type { SoundPreferences } from './sound';
 import type { PanelQuestions } from './renderer-driver';
+import type { DesktopSettings } from '../application/desktop-settings';
 
 interface Context {
   panel: BrowserWindow;
@@ -26,6 +27,7 @@ interface Context {
   skins: SkinCatalog;
   behaviors: BehaviorPreferences;
   sound: SoundPreferences;
+  preferences: DesktopSettings;
   questions: PanelQuestions;
   apiUrl: string;
   controlNotice?: string;
@@ -72,6 +74,7 @@ export function connectViews(context: Context) {
     const selected = catalog.skins.find((skin) => skin.id === catalog.skinId)!;
     return {
       appearance: { ...catalog, skins: catalog.skins.map((skin) => behaviors.resolve(skin)) },
+      desktopRevision: context.preferences.revision,
       behaviors: behaviors.snapshot(selected),
       model: controller.models.snapshot(),
     };
@@ -201,7 +204,10 @@ export function connectViews(context: Context) {
     companion,
     publishAppearance,
     publishSound() {
-      updatePanel(() => ({ sound: sound.snapshot() }));
+      updatePanel(() => ({
+        sound: sound.snapshot(),
+        desktopRevision: context.preferences.revision,
+      }));
       updatePet({ volume: sound.volume / 100 });
     },
     previewVolume(value: number | null) {

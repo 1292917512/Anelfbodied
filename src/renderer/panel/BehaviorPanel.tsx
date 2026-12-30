@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 const pageSize = 30;
 
 export function BehaviorPanel({
+  revision,
   skin,
   settings,
   run,
@@ -16,6 +17,7 @@ export function BehaviorPanel({
   ready,
 }: {
   skin: Skin;
+  revision: string;
   settings: BehaviorSettings;
   run(task: () => Promise<unknown>): void;
   preview(id: string): void;
@@ -37,7 +39,7 @@ export function BehaviorPanel({
   const page = matches.slice(offset, offset + pageSize).map((i) => skin.actions[i]!);
   const overrides = Object.keys(settings.overrides);
   const set = (id: string, action: string | null) =>
-    run(() => window.embodied.setBehaviors({ skinId: skin.id, patch: { [id]: action } }));
+    run(() => window.embodied.setBehaviors({ skinId: skin.id, patch: { [id]: action } }, revision));
   return (
     <details
       className="disclosure behavior-settings"
@@ -174,10 +176,13 @@ export function BehaviorPanel({
               onClick={() => {
                 clear();
                 run(() =>
-                  window.embodied.setBehaviors({
-                    skinId: skin.id,
-                    patch: Object.fromEntries(overrides.map((id) => [id, null])),
-                  }),
+                  window.embodied.setBehaviors(
+                    {
+                      skinId: skin.id,
+                      patch: Object.fromEntries(overrides.map((id) => [id, null])),
+                    },
+                    revision,
+                  ),
                 );
               }}
             >

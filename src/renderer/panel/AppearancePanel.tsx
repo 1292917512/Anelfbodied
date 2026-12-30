@@ -16,6 +16,7 @@ import type { BehaviorSettings } from '../../behavior/settings';
 import type { Size } from '../../shared/geometry';
 
 export function AppearancePanel({
+  revision,
   appearance,
   sound,
   run,
@@ -26,6 +27,7 @@ export function AppearancePanel({
   visible,
 }: {
   visible: boolean;
+  revision: string;
   busy: boolean;
   appearance: Appearance;
   sound: SoundSettings;
@@ -40,7 +42,7 @@ export function AppearancePanel({
     0,
     100,
     window.embodied.previewVolume,
-    (next) => run(() => window.embodied.setVolume(next)),
+    (next) => run(() => window.embodied.setVolume(next, revision)),
   );
   const [type, setType] = useState('all');
   const [confirm, setConfirm] = useState('');
@@ -123,7 +125,7 @@ export function AppearancePanel({
           scale={appearance.scale}
           viewport={viewport}
           change={(scale) =>
-            run(() => window.embodied.setAppearance({ skinId: appearance.skinId, scale }))
+            run(() => window.embodied.setAppearance({ scale, expectedRevision: revision }))
           }
         />
         {selected.actions.some(hasAudio) && (
@@ -138,6 +140,7 @@ export function AppearancePanel({
           </label>
         )}
         <BehaviorPanel
+          revision={revision}
           key={'behavior-' + selected.id}
           skin={selected}
           settings={behaviors}
@@ -183,7 +186,7 @@ export function AppearancePanel({
               aria-pressed={skin.id === appearance.skinId}
               onClick={() =>
                 run(() =>
-                  window.embodied.setAppearance({ skinId: skin.id, scale: appearance.scale }),
+                  window.embodied.setAppearance({ skinId: skin.id, expectedRevision: revision }),
                 )
               }
             >

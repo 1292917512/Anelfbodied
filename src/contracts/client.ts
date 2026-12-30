@@ -15,6 +15,8 @@ import type { ModelLibrarySnapshot } from '../model/source';
 import type { PetPlacement, Size } from '../shared/geometry';
 import type { PetDragRequest } from './pointer';
 import type { BehaviorSettings, BindingPatch } from '../behavior/settings';
+import type { SoundSettings } from './desktop';
+export type { SoundSettings } from './desktop';
 
 export interface ModelLibraryRequest {
   action: 'list' | 'browse' | 'refresh' | 'discover' | 'add-folder' | 'add-file' | 'remove' | 'use';
@@ -24,10 +26,6 @@ export interface ModelLibraryRequest {
 }
 
 export type PanelReceipt = ReceiptSummary;
-export interface SoundSettings {
-  muted: boolean;
-  volume: number;
-}
 export interface PendingQuestion {
   id: string;
   question: string;
@@ -39,6 +37,7 @@ export interface QuestionResponse {
   answer: string | null;
 }
 export interface Snapshot {
+  desktopRevision: string;
   visible: boolean;
   question: PendingQuestion | null;
   sound: SoundSettings;
@@ -115,12 +114,16 @@ export interface DesktopBridge {
   companion(): Promise<CompanionState>;
   onCompanion(callback: (state: Partial<CompanionState>) => void): () => void;
   onView(callback: (view: PanelView, replyId?: string) => void): () => void;
-  setAppearance(preference: { skinId: string; scale: number }): Promise<void>;
-  setVolume(value: number): Promise<void>;
+  setAppearance(preference: {
+    skinId?: string;
+    scale?: number;
+    expectedRevision?: string;
+  }): Promise<void>;
+  setVolume(value: number, expectedRevision?: string): Promise<void>;
   previewVolume(value: number | null): void;
   previewScale(value: number | null): void;
   onScalePreview(callback: (value: number | null) => void): () => void;
-  setBehaviors(patch: BindingPatch): Promise<void>;
+  setBehaviors(patch: BindingPatch, expectedRevision?: string): Promise<void>;
   importSkin(): Promise<void>;
   modelLibrary(request: ModelLibraryRequest): Promise<ModelLibrarySnapshot>;
   previewAction(name: string, revision: string): Promise<void>;

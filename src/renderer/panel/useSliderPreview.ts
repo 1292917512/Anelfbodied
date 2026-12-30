@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type InputHTMLAttributes,
+} from 'react';
 
 /** Preview pointer gestures without writing preferences. Keyboard steps commit immediately. */
 export function useSliderPreview(
@@ -15,6 +22,14 @@ export function useSliderPreview(
   const current = pending ?? saved;
   const reset = useRef(preview);
   reset.current = preview;
+  // A write from another controller supersedes an in-progress, unsaved pointer preview.
+  useLayoutEffect(() => {
+    if (sliding.current === null) return;
+    sliding.current = null;
+    cancelledDrag.current = true;
+    setPending(undefined);
+    reset.current(null);
+  }, [saved]);
   useEffect(
     () => () => {
       if (sliding.current !== null) reset.current(null);

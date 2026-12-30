@@ -90,9 +90,27 @@ export class SkinCatalog {
       types: this.loaders.map(({ id, name }) => ({ id, name })),
     });
   }
+  selection() {
+    return { ...this.selected };
+  }
+  describe() {
+    return [...this.packs.values()].map(({ skin }) => ({
+      id: skin.id,
+      name: skin.name,
+      type: skin.type,
+      builtin: skin.builtin,
+      linked: !!skin.linked,
+      actions: skin.actions.length,
+    }));
+  }
+  skin(id: string): Skin {
+    const pack = this.packs.get(id);
+    if (!pack) throw new Error('皮肤不存在');
+    return structuredClone(pack.skin);
+  }
   current(): { skin: Skin; scale: number } {
     return {
-      skin: structuredClone(this.packs.get(this.selected.skinId)!.skin),
+      skin: this.skin(this.selected.skinId),
       scale: this.selected.scale,
     };
   }

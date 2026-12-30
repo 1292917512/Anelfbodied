@@ -60,8 +60,9 @@ const bridge: DesktopBridge = {
   stop: () => ipcRenderer.invoke('app:stop'),
   showPanel: (view = 'settings', replyId) => ipcRenderer.send('app:show', view, replyId),
   hidePanel: () => ipcRenderer.send('app:hide'),
-  setAppearance: (preference) => ipcRenderer.invoke('app:appearance', preference),
-  setVolume: (value) => ipcRenderer.invoke('app:volume', value),
+  setAppearance: (preference) => ipcRenderer.invoke('app:preferences', preference),
+  setVolume: (volume, expectedRevision) =>
+    ipcRenderer.invoke('app:preferences', { volume, expectedRevision }),
   previewVolume: (value) => ipcRenderer.send('app:preview-volume', value),
   previewScale: (value) => ipcRenderer.send('app:preview-scale', value),
   onScalePreview: (callback) => {
@@ -69,7 +70,12 @@ const bridge: DesktopBridge = {
     ipcRenderer.on('pet:preview-scale', handler);
     return () => ipcRenderer.removeListener('pet:preview-scale', handler);
   },
-  setBehaviors: (patch) => ipcRenderer.invoke('app:behaviors', patch),
+  setBehaviors: ({ skinId, patch }, expectedRevision) =>
+    ipcRenderer.invoke('app:preferences', {
+      expectedSkinId: skinId,
+      bindings: patch,
+      expectedRevision,
+    }),
   importSkin: () => ipcRenderer.invoke('app:import-skin'),
   modelLibrary: (request) => ipcRenderer.invoke('app:model-library', request),
   previewAction: (name, revision) => ipcRenderer.invoke('app:preview-action', { name, revision }),

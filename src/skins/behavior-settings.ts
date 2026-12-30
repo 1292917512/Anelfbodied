@@ -43,6 +43,10 @@ export class BehaviorPreferences {
     return { ...skin, bindings };
   }
   update(skin: Skin, input: unknown): void {
+    this.prepare(skin, input)();
+  }
+  /** Validate without writing so a combined settings change cannot partly apply an invalid patch. */
+  prepare(skin: Skin, input: unknown): () => void {
     const { skinId, patch } = bindingPatchSchema.parse(input);
     if (skinId !== skin.id) throw new Error('形象已切换，请重新选择行为');
     const overrides = { ...this.skins[skinId] };
@@ -56,7 +60,7 @@ export class BehaviorPreferences {
     }
     const next = { ...this.skins, [skinId]: overrides };
     if (!Object.keys(overrides).length) delete next[skinId];
-    this.save(next);
+    return () => this.save(next);
   }
   remove(skinId: string): void {
     if (!this.skins[skinId]) return;

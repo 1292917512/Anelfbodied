@@ -7,6 +7,7 @@ import type { ModelSourceProvider } from '../model/source';
 import type { Controller } from '../runtime/controller';
 import type { Receipt } from '../protocol/schema';
 import type { BehaviorPreferences } from '../skins/behavior-settings';
+import type { DesktopSettings } from '../application/desktop-settings';
 
 /** Connects local appearance controls to the catalog and the shared command service. */
 export function registerAppearance(
@@ -15,34 +16,19 @@ export function registerAppearance(
     panel: BrowserWindow;
     skins: SkinCatalog;
     behaviors: BehaviorPreferences;
-    bindingsChanged(bindings: Record<string, string>): void;
+    preferences: DesktopSettings;
     library: ModelLibrary;
     sources: readonly ModelSourceProvider[];
     control: Controller;
     dismissReply(): Promise<void>;
     activate(): void;
-    publish(): void;
-    scale(value: number): void;
   },
 ): () => Promise<void> {
-  const { panel, skins, library, sources, control, activate, publish, scale } = context;
-  handle('app:behaviors', (input) => {
-    const skin = skins.current().skin;
-    context.behaviors.update(skin, input);
-    context.bindingsChanged(context.behaviors.resolve(skin).bindings);
-  });
+  const { panel, skins, library, sources, control, activate, preferences } = context;
   const select = (skinId: string) => {
     skins.select({ skinId, scale: skins.current().scale });
-    activate();
+    preferences.catalogChanged(true);
   };
-  handle('app:appearance', (input) => {
-    const previous = skins.current().skin.id;
-    skins.select(input);
-    const current = skins.current();
-    scale(current.scale);
-    if (previous !== current.skin.id) activate();
-    else publish();
-  });
   handle('app:import-skin', async () => {
     const picked = await dialog.showOpenDialog(panel, {
       title: '选择皮肤或原生 Live2D 文件夹',
@@ -102,8 +88,7 @@ export function registerAppearance(
     const id = z.string().parse(input);
     skins.remove(id);
     context.behaviors.remove(id);
-    if (previous !== skins.current().skin.id) activate();
-    else publish();
+    preferences.catalogChanged(previous !== skins.selection().skinId);
   });
   handle('app:model-library', async (input) => {
     const request = z

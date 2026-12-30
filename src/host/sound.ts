@@ -1,9 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { z } from 'zod';
-import type { SoundSettings } from '../contracts/client';
-
-export const volumeSchema = z.number().int().min(0).max(100);
-const saved = z.object({ muted: z.boolean(), volume: volumeSchema.min(1) });
+import { soundSchema, volumeSchema, type SoundSettings } from '../contracts/desktop';
 
 /** Keep the last audible level when muting. A damaged file must not unexpectedly enable sound. */
 export class SoundPreferences {
@@ -11,7 +7,7 @@ export class SoundPreferences {
   constructor(private readonly file: string) {
     if (!existsSync(file)) return;
     try {
-      this.current = saved.parse(JSON.parse(readFileSync(file, 'utf8')));
+      this.current = soundSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
     } catch {
       this.current.muted = true;
     }
@@ -24,8 +20,11 @@ export class SoundPreferences {
   }
   set(value: number) {
     volumeSchema.parse(value);
-    if (value === this.volume) return;
-    const next = { muted: value === 0, volume: value || this.current.volume };
+    this.replace({ muted: value === 0, volume: value || this.current.volume });
+  }
+  replace(input: SoundSettings) {
+    const next = soundSchema.parse(input);
+    if (next.muted === this.current.muted && next.volume === this.current.volume) return;
     try {
       writeFileSync(this.file + '.tmp', JSON.stringify(next), { mode: 0o600 });
       renameSync(this.file + '.tmp', this.file);

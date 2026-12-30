@@ -131,7 +131,11 @@ export function App() {
           className={'icon-button sound-toggle' + (sound.muted ? ' selected' : '')}
           aria-label={soundAction}
           title={soundAction + ' · ' + sound.volume + '%'}
-          onClick={() => run(() => window.embodied.setVolume(sound.muted ? sound.volume : 0))}
+          onClick={() =>
+            run(() =>
+              window.embodied.setVolume(sound.muted ? sound.volume : 0, snapshot.desktopRevision),
+            )
+          }
         >
           <Icon name={sound.muted ? 'mute' : 'volume'} />
         </button>
@@ -190,6 +194,7 @@ export function App() {
       {view === 'appearance' && (
         <main className="detail-scroll" key="appearance">
           <AppearancePanel
+            revision={snapshot.desktopRevision}
             visible={snapshot.visible}
             sound={sound}
             busy={snapshot.agentBusy}
