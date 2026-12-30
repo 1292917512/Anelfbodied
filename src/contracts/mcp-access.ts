@@ -1,20 +1,13 @@
 import { z } from 'zod';
 
-// A LAN grant is scoped to one explicitly selected private IPv4 or carrier-grade VPN interface.
-export const privateAddress = z.ipv4().refine((value) => {
-  const [a, b = 0] = value.split('.').map(Number);
-  return (
-    a === 10 ||
-    (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
-}, '请使用内网或 VPN 的 IPv4 地址');
+import { lanPort, privateIpv4 } from '../shared/mcp-network';
+
+export const privateAddress = z.ipv4().refine(privateIpv4, '请使用内网或 VPN 的 IPv4 地址');
 
 export const lanSettingsSchema = z
   .object({
     host: privateAddress,
-    port: z.number().int().min(1024).max(65535),
+    port: z.number().int().min(lanPort.min).max(lanPort.max),
     peer: privateAddress.optional(),
   })
   .strict();

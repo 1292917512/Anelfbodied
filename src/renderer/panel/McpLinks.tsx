@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  lanSettingsSchema,
-  type AccessRequest,
-  type AccessState,
-} from '../../contracts/mcp-access';
+import type { AccessRequest, AccessState } from '../../contracts/mcp-access';
+import { lanPort, privateIpv4 } from '../../shared/mcp-network';
 import { Icon } from '../components/Icon';
 
 interface Props {
@@ -15,7 +12,7 @@ export function McpLinks({ access, run }: Props) {
   const { lan, localIssued, transport } = access;
   const [networks, setNetworks] = useState(access.interfaces);
   const [host, setHost] = useState(lan?.host ?? access.interfaces[0] ?? '');
-  const [port, setPort] = useState(String(lan?.port ?? 46188));
+  const [port, setPort] = useState(String(lan?.port ?? lanPort.default));
   const [peer, setPeer] = useState(lan?.peer ?? '');
   const [trusted, setTrusted] = useState(false);
   const [pending, setPending] = useState<AccessRequest['action']>();
@@ -23,15 +20,11 @@ export function McpLinks({ access, run }: Props) {
   const [confirm, setConfirm] = useState<'local' | 'lan'>();
   const [message, setMessage] = useState('');
   const selected = networks.includes(host) ? host : '';
-  const parsed = lanSettingsSchema.safeParse({
-    host: selected,
-    port: Number(port),
-    peer: peer.trim() || undefined,
-  });
-  const peerInvalid =
-    !parsed.success && parsed.error.issues.some((issue) => issue.path[0] === 'peer');
+  const target = { host: selected, port: Number(port), peer: peer.trim() || undefined };
+  const peerInvalid = !!target.peer && !privateIpv4(target.peer);
   const portInvalid =
-    !parsed.success && parsed.error.issues.some((issue) => issue.path[0] === 'port');
+    !Number.isInteger(target.port) || target.port < lanPort.min || target.port > lanPort.max;
+  const valid = privateIpv4(selected) && !peerInvalid && !portInvalid;
 
   useEffect(() => {
     setConfirm(undefined);
@@ -63,7 +56,7 @@ export function McpLinks({ access, run }: Props) {
         const state = await window.embodied.mcpAccess({
           action,
           expectedRevision: access.revision,
-          ...(action === 'enable_lan' && parsed.success ? { lan: parsed.data } : {}),
+          ...(action === 'enable_lan' && valid ? { lan: target } : {}),
         });
         if (action === 'refresh') {
           setNetworks(state.interfaces);
@@ -213,8 +206,8 @@ export function McpLinks({ access, run }: Props) {
                   端口
                   <input
                     type="number"
-                    min={1024}
-                    max={65535}
+                    min={lanPort.min}
+                    max={lanPort.max}
                     aria-label="局域网端口"
                     value={port}
                     aria-invalid={portInvalid}
@@ -222,7 +215,11 @@ export function McpLinks({ access, run }: Props) {
                   />
                 </label>
               </div>
-              {portInvalid && <p className="mcp-issue">端口范围为 1024 至 65535</p>}
+              {portInvalid && (
+                <p className="mcp-issue">
+                  端口范围为 {lanPort.min} 至 {lanPort.max}
+                </p>
+              )}
               <label>
                 仅允许此电脑访问（选填）
                 <input
@@ -247,7 +244,7 @@ export function McpLinks({ access, run }: Props) {
             <label className="checkbox">
               <input
                 type="checkbox"
-                disabled={!!pending || !parsed.success || transport === 'incomplete'}
+                disabled={!!pending || !valid || transport === 'incomplete'}
                 checked={trusted}
                 onChange={(event) => setTrusted(event.target.checked)}
               />
@@ -256,7 +253,7 @@ export function McpLinks({ access, run }: Props) {
             <div className="mcp-actions">
               <button
                 className="primary"
-                disabled={!!pending || !parsed.success || !trusted || transport === 'incomplete'}
+                disabled={!!pending || !valid || !trusted || transport === 'incomplete'}
                 onClick={() => request('enable_lan')}
               >
                 <Icon name="copy" />
