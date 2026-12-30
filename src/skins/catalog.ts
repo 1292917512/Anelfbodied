@@ -103,10 +103,18 @@ export class SkinCatalog {
       actions: skin.actions.length,
     }));
   }
-  skin(id: string): Skin {
+  private requireSkin(id: string) {
     const pack = this.packs.get(id);
     if (!pack) throw new Error('皮肤不存在');
-    return structuredClone(pack.skin);
+    return pack.skin;
+  }
+  /** Binding edits need action names only, never the model data or texture descriptors. */
+  behaviorSource(id: string) {
+    const { bindings, actions } = this.requireSkin(id);
+    return { id, bindings: { ...bindings }, actions: actions.map(({ name }) => ({ name })) };
+  }
+  skin(id: string): Skin {
+    return structuredClone(this.requireSkin(id));
   }
   current(): { skin: Skin; scale: number } {
     return {

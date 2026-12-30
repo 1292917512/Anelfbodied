@@ -5,8 +5,8 @@ import type { SkinCatalog } from '../skins/catalog';
 import { petSize } from '../shared/pet-size';
 
 interface Stores {
-  skins: Pick<SkinCatalog, 'selection' | 'skin' | 'select' | 'describe'>;
-  behaviors: Pick<BehaviorPreferences, 'prepare' | 'resolve' | 'snapshot'>;
+  skins: Pick<SkinCatalog, 'selection' | 'behaviorSource' | 'select' | 'describe'>;
+  behaviors: Pick<BehaviorPreferences, 'prepare' | 'bindings' | 'snapshot'>;
   sound: { snapshot(): SoundSettings; replace(next: SoundSettings): void };
 }
 export interface SettingsChange {
@@ -27,11 +27,18 @@ export class DesktopSettings {
   get revision(): string {
     return this.generation;
   }
+  behaviorState() {
+    const { skins, behaviors } = this.stores;
+    const skin = skins.behaviorSource(skins.selection().skinId);
+    return { behaviors: behaviors.snapshot(skin), bindings: behaviors.bindings(skin) };
+  }
   snapshot() {
-    const { skins, sound, behaviors } = this.stores;
+    const { skins, sound } = this.stores;
     const selected = skins.selection();
-    const skin = skins.skin(selected.skinId);
-    const { presets, defaults, overrides } = behaviors.snapshot(skin);
+    const {
+      bindings,
+      behaviors: { presets, defaults, overrides },
+    } = this.behaviorState();
     return {
       revision: this.revision,
       ...selected,
@@ -41,7 +48,7 @@ export class DesktopSettings {
       behaviors: presets,
       defaults,
       overrides,
-      bindings: behaviors.resolve(skin).bindings,
+      bindings,
     };
   }
   check(revision?: string) {
@@ -76,7 +83,7 @@ export class DesktopSettings {
     const activation = skinId !== before.skinId;
     const resize = scale !== before.scale;
     const audio = beforeAudio.muted !== nextAudio.muted || beforeAudio.volume !== nextAudio.volume;
-    const selected = activation || patch.bindings ? skins.skin(skinId) : undefined;
+    const selected = activation || patch.bindings ? skins.behaviorSource(skinId) : undefined;
     let applyBindings: (() => void) | undefined;
     if (selected && patch.bindings) {
       const apply = behaviors.prepare(selected, { skinId, patch: patch.bindings });

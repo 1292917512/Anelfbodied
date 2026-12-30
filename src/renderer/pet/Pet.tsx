@@ -10,7 +10,8 @@ import {
   visibleModelBounds,
   type Bounds,
 } from '../../shared/geometry';
-import type { CompanionState, PanelView } from '../../contracts/client';
+import type { CompanionState, CompanionUpdate, PanelView } from '../../contracts/client';
+import { mergeCompanionUpdate } from '../../shared/appearance-update';
 import { usePetGestures } from './usePetGestures';
 import { useDragTilt } from './useDragTilt';
 import { usePointerRegions } from './usePointerRegions';
@@ -186,7 +187,7 @@ export function Pet() {
       if (answer === null) runtime.decline(id);
       else runtime.answer(id, answer);
     });
-    const offState = observeState<CompanionState>(
+    const offState = observeState<CompanionState, CompanionUpdate>(
       window.embodied.companion,
       (change) => {
         const offCompanion = window.embodied.onCompanion(change);
@@ -198,6 +199,7 @@ export function Pet() {
       },
       setCompanion,
       () => setNotice('桌宠状态未加载，请重新打开应用'),
+      mergeCompanionUpdate,
     );
     const offPreview = window.embodied.onScalePreview(setScalePreview);
     window.embodied.ready();

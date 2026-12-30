@@ -21,6 +21,9 @@ export class ModelRegistry extends EventEmitter {
   get revision(): string | undefined {
     return this.state?.revision;
   }
+  summary() {
+    return this.state && { status: this.state.status, revision: this.state.revision };
+  }
   bindings(bindings: Record<string, string>): void {
     if (!this.state) return;
     this.state = { ...this.state, bindings: { ...bindings } };

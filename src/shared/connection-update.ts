@@ -1,4 +1,5 @@
 import { applyReceiptUpdate } from './receipt-update';
+import { panelAdjustment } from './appearance-update';
 import type { ChatLine, ConnectionState } from '../contracts/channel';
 import type { ConnectionUpdate, PanelUpdate, Snapshot } from '../contracts/client';
 
@@ -27,7 +28,8 @@ export function connectionUpdate(
 }
 
 export function mergePanelUpdate(previous: Snapshot, patch: PanelUpdate): Snapshot {
-  const { connection, receiptUpdates, ...fields } = patch;
+  const { connection, receiptUpdates, adjustment, ...fields } = patch;
+  if (adjustment) Object.assign(fields, panelAdjustment(previous, adjustment));
   if (receiptUpdates) fields.receipts = applyReceiptUpdate(previous.receipts, receiptUpdates);
   if (!connection) return { ...previous, ...fields };
   const { append, messages = previous.connection.messages, ...state } = connection;

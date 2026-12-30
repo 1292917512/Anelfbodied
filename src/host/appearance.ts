@@ -27,7 +27,7 @@ export function registerAppearance(
 ) {
   const { panel, skins, library, sources, control, activate, preferences } = context;
   const select = (skinId: string) => {
-    skins.select({ skinId, scale: skins.current().scale });
+    skins.select({ skinId, scale: skins.selection().scale });
     preferences.catalogChanged(true);
   };
   let choosing = false;

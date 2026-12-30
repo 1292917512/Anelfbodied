@@ -63,8 +63,15 @@ export type ConnectionUpdate = Omit<ConnectionState, 'messages'> & {
   messages?: ChatLine[];
   append?: { line: ChatLine; count: number };
 };
+export interface AppearanceAdjustment {
+  skinId: string;
+  revision: string;
+  scale: number;
+  bindings?: Record<string, string>;
+}
 export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & {
   connection?: ConnectionUpdate;
+  adjustment?: AppearanceAdjustment & { desktopRevision: string; behaviors?: BehaviorSettings };
   receiptUpdates?: { order?: number[]; rows: PanelReceipt[] };
 };
 export interface ComposerEdit {
@@ -86,6 +93,7 @@ export interface CompanionState extends Pick<
   volume?: number;
   appearance?: { skin: Skin; scale: number; revision: string };
 }
+export type CompanionUpdate = Partial<CompanionState> & { adjustment?: AppearanceAdjustment };
 export interface DesktopBridge {
   snapshot(): Promise<Snapshot>;
   configure(config: ConfigureConnection): Promise<ConnectionOverview>;
@@ -113,7 +121,7 @@ export interface DesktopBridge {
   hidePanel(): void;
   focusPet(focus: boolean): void;
   companion(): Promise<CompanionState>;
-  onCompanion(callback: (state: Partial<CompanionState>) => void): () => void;
+  onCompanion(callback: (state: CompanionUpdate) => void): () => void;
   onView(callback: (view: PanelView, replyId?: string) => void): () => void;
   setAppearance(preference: {
     skinId?: string;

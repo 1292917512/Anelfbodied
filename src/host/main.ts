@@ -164,7 +164,7 @@ async function start(): Promise<void> {
   );
   const desktop = createDesktop(preload, log, () => quitting, {
     file: join(data, 'placement.json'),
-    skinId: () => skins.current().skin.id,
+    skinId: () => skins.selection().skinId,
   });
   const { pet, panel } = desktop;
   const petContents = pet.webContents,
@@ -172,7 +172,7 @@ async function start(): Promise<void> {
   const pointer = new PointerBoundary(pet);
   const drag = new PetDrag(
     pet,
-    () => skins.current().scale,
+    () => skins.selection().scale,
     (point) => {
       if (point) desktop.position(point);
       if (!petContents.isDestroyed()) petContents.send('pet:drag-position', point);
@@ -225,8 +225,12 @@ async function start(): Promise<void> {
   const preferences = new DesktopSettings({ skins, behaviors, sound }, (change) => {
     if (change.scale !== undefined) desktop.scale(change.scale);
     if (change.activation) activateModel();
-    else if (change.bindings) controller.models.bindings(currentAppearance().skin.bindings);
-    else if (change.catalog || change.scale !== undefined) views.publishAppearance();
+    else if (change.catalog) views.publishAppearance();
+    else if (change.bindings || change.scale !== undefined) {
+      const behaviorState = change.bindings ? preferences.behaviorState() : undefined;
+      if (behaviorState) controller.models.bindings(behaviorState.bindings);
+      views.publishAdjustment(behaviorState);
+    }
     if (change.sound) views.publishSound();
   });
   const ensurePanel = (event: IpcMainInvokeEvent) => {
@@ -445,7 +449,7 @@ async function start(): Promise<void> {
   });
   handle('app:stop', stop, true);
   handle('pet:snapshot', () => ({ ...views.companion(), placement: desktop.placement() }), true);
-  desktop.scale(skins.current().scale);
+  desktop.scale(skins.selection().scale);
   const listen = (name: string, action: (event: IpcMainEvent, ...args: unknown[]) => void) =>
     ipcMain.on(name, (event, ...args: unknown[]) => {
       if (!quitting) action(event, ...args);

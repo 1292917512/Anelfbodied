@@ -11,6 +11,8 @@ const savedSchema = z
   })
   .strict();
 
+type BehaviorSource = Pick<Skin, 'id' | 'bindings'> & { actions: readonly { name: string }[] };
+
 /** Persists per-skin overrides without modifying imported or referenced model resources. */
 export class BehaviorPreferences {
   private skins: Record<string, Record<string, string>> = {};
@@ -27,7 +29,7 @@ export class BehaviorPreferences {
       report('Invalid behavior preferences; using skin defaults');
     }
   }
-  snapshot(skin: Skin): BehaviorSettings {
+  snapshot(skin: BehaviorSource): BehaviorSettings {
     return {
       presets: this.registry.list(),
       defaults: { ...skin.bindings },
@@ -35,18 +37,21 @@ export class BehaviorPreferences {
     };
   }
   resolve(skin: Skin): Skin {
+    return { ...skin, bindings: this.bindings(skin) };
+  }
+  bindings(skin: BehaviorSource) {
     const bindings = { ...skin.bindings };
     for (const [behavior, action] of Object.entries(this.skins[skin.id] ?? {})) {
       if (action === '' || skin.actions.some((item) => item.name === action))
         bindings[behavior] = action;
     }
-    return { ...skin, bindings };
+    return bindings;
   }
   update(skin: Skin, input: unknown): void {
     this.prepare(skin, input)();
   }
   /** Validate without writing so a combined settings change cannot partly apply an invalid patch. */
-  prepare(skin: Skin, input: unknown): () => void {
+  prepare(skin: BehaviorSource, input: unknown): () => void {
     const { skinId, patch } = bindingPatchSchema.parse(input);
     if (skinId !== skin.id) throw new Error('形象已切换，请重新选择行为');
     const overrides = { ...this.skins[skinId] };

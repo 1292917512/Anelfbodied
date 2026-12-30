@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron';
-import type { CompanionState, PanelUpdate, Snapshot } from '../contracts/client';
+import type { CompanionState, CompanionUpdate, PanelUpdate, Snapshot } from '../contracts/client';
 import { connectionUpdate } from '../shared/connection-update';
 import { receiptUpdate } from '../shared/receipt-update';
 import type { ConnectionState } from '../contracts/channel';
@@ -59,7 +59,7 @@ export function connectViews(context: Context) {
   const updatePanel = (read: () => PanelUpdate) => {
     if (available()) panel.webContents.send('app:state', read());
   };
-  const updatePet = (change: Partial<CompanionState>) => {
+  const updatePet = (change: CompanionUpdate) => {
     if (!quitting() && !pet.isDestroyed()) pet.webContents.send('pet:state', change);
   };
   const target = () => ({
@@ -202,12 +202,25 @@ export function connectViews(context: Context) {
   };
   controller.models.on('change', (kind: string) => {
     if (kind === 'status') updatePanel(() => ({ model: controller.models.snapshot() }));
-    else publishAppearance();
+    else if (kind === 'activation') publishAppearance();
   });
   return {
     snapshot: restorePanel,
     companion,
     publishAppearance,
+    publishAdjustment(change?: ReturnType<DesktopSettings['behaviorState']>) {
+      const revision = controller.models.revision;
+      if (!revision) return;
+      const adjustment = { ...skins.selection(), revision, bindings: change?.bindings };
+      updatePanel(() => ({
+        adjustment: {
+          ...adjustment,
+          desktopRevision: context.preferences.revision,
+          behaviors: change?.behaviors,
+        },
+      }));
+      updatePet({ adjustment });
+    },
     publishSound() {
       updatePanel(() => ({
         sound: sound.snapshot(),

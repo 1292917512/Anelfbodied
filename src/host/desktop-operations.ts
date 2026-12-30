@@ -94,12 +94,12 @@ export function registerDesktopOperations(
         panel.webContents.send('app:library-change');
     },
     windows() {
-      const model = control.models.snapshot();
+      const model = control.models.summary();
       const { x, y } = desktop.placement();
       return {
         pet: { visible: pet.isVisible(), active: control.active, position: { x, y } },
         panel: { visible: panel.isVisible() },
-        model: model && { status: model.status, revision: model.revision },
+        model,
       };
     },
     control({ action, view, location }) {

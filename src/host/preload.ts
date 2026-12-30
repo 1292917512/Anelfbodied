@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   DesktopBridge,
   PanelUpdate,
-  CompanionState,
+  CompanionUpdate,
   ComposerEdit,
   QuestionResponse,
   PanelView,
@@ -95,8 +95,7 @@ const bridge: DesktopBridge = {
   focusPet: (focus) => ipcRenderer.send('pet:focus', focus),
   companion: () => ipcRenderer.invoke('pet:snapshot'),
   onCompanion: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: Partial<CompanionState>) =>
-      callback(state);
+    const handler = (_event: Electron.IpcRendererEvent, state: CompanionUpdate) => callback(state);
     ipcRenderer.on('pet:state', handler);
     return () => ipcRenderer.removeListener('pet:state', handler);
   },
