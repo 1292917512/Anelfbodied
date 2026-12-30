@@ -2899,6 +2899,16 @@ test('shares only opted-in pet context, follows interaction and clears it when s
     await panel.getByLabel('频道地址').fill('http://127.0.0.1:' + address.port);
     await panel.getByLabel('API Token', { exact: true }).fill('test-channel-only');
     await input.check();
+    const addressField = panel.getByLabel('频道地址');
+    await addressField.fill('http://127.0.0.1:' + address.port + '/');
+    await expect(input).toBeChecked();
+    await addressField.fill('http://localhost:' + address.port);
+    await expect(input).not.toBeChecked();
+    await expect(panel.locator('.context-reset')).toBeVisible();
+    await addressField.fill('http://127.0.0.1:' + address.port);
+    await panel.getByLabel('API Token', { exact: true }).fill('test-channel-only');
+    await input.check();
+    await expect(panel.locator('.context-reset')).toHaveCount(0);
     await panel.getByRole('button', { name: '保存并连接' }).click();
     const retry = panel.getByRole('button', { name: '重试同步' });
     await expect(retry).toBeVisible();
@@ -3052,6 +3062,17 @@ test('checks the active Anelf skill through the SDK and real local MCP without s
     await inspect.click();
     await expect(result).toHaveAttribute('data-status', 'ready');
     await expect(result).toContainText('本机模型');
+    const time = await result.locator('time').getAttribute('datetime');
+    expect(time).toBeTruthy();
+    const once = panel.getByLabel('仅本次安装附带桌宠控制 Token');
+    await once.check();
+    await panel.keyboard.press('Control+2');
+    await panel.keyboard.press('Control+3');
+    await expect(once).not.toBeChecked();
+    await expect(result).toHaveAttribute('data-status', 'ready');
+    await expect(result.locator('time')).toHaveAttribute('datetime', time!);
+    await expect(result).toBeInViewport();
+    expect(calls).toHaveLength(8);
     await panel.screenshot({ path: 'test-results/channel-verified.png' });
     const report = await client.callTool({ name: 'pet_connection_check', arguments: {} });
     expect(report.structuredContent).toMatchObject({

@@ -31,6 +31,7 @@ export function ConnectionForm({
     revision: snapshot.settingsRevision,
   });
   const [form, setForm] = useState({ ...snapshot.settings, token: '' });
+  const [sharingReset, setSharingReset] = useState(false);
   const [clearToken, setClearToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -52,10 +53,12 @@ export function ConnectionForm({
   const pending = submitting || snapshot.connectionUpdating;
   const status = snapshot.connection.status;
   const connected = status === 'online' && !dirty;
+  const canCheck = connected && !pending && !conflict && !snapshot.connection.busy;
   const load = (state: Pick<ConnectionOverview, 'settings' | 'revision'>) => {
     setBaseline(state);
     setForm({ ...state.settings, token: '' });
     setClearToken(false);
+    setSharingReset(false);
     setIssue(undefined);
     setSaved(true);
   };
@@ -69,12 +72,16 @@ export function ConnectionForm({
   ) => {
     if (issue?.field === key) setIssue(undefined);
     if (key === 'token' || key === 'baseUrl') setClearToken(false);
+    const changedAddress = key === 'baseUrl' && canonicalAddress(value) !== currentAddress;
+    const changedTarget =
+      changedAddress || ((key === 'userId' || key === 'sessionId') && form[key] !== value);
+    if (changedTarget && form.shareContext) setSharingReset(true);
     setForm((previous) => ({
       ...previous,
       // A draft credential is scoped to the destination where it was entered.
-      token: key === 'baseUrl' && canonicalAddress(value) !== currentAddress ? '' : previous.token,
+      token: changedAddress ? '' : previous.token,
       [key]: value,
-      shareContext: key === 'token' || key === 'skillName' ? previous.shareContext : false,
+      shareContext: previous.shareContext && !changedTarget,
     }));
   };
   const fieldProps = (field: NonNullable<typeof issue>['field']) => ({
@@ -220,6 +227,7 @@ export function ConnectionForm({
                 aria-describedby="context-hint"
                 onChange={(event) => {
                   const shareContext = event.currentTarget.checked;
+                  setSharingReset(false);
                   setForm((previous) => ({ ...previous, shareContext }));
                 }}
               />
@@ -241,6 +249,11 @@ export function ConnectionForm({
             )}
           </div>
           <p className="hint" id="context-hint">
+            {sharingReset && (
+              <span className="context-reset" role="status">
+                连接目标有变，请确认后重新勾选同步。
+              </span>
+            )}
             共享形象能力、可见性、动作及近 15 秒的交互。
           </p>
           <details className="disclosure connection-advanced">
@@ -359,14 +372,19 @@ export function ConnectionForm({
           </button>
         </div>
       </form>
-      {active && (
-        <ChannelGuide
-          key={snapshot.settingsRevision}
-          snapshot={snapshot}
-          blocked={pending || dirty || conflict}
-          run={run}
-        />
-      )}
+      {/* Preserve the last explicit check across tab changes, never across targets or turns. */}
+      <ChannelGuide
+        key={[
+          snapshot.settingsRevision,
+          snapshot.model?.revision,
+          snapshot.connection.session,
+          canCheck,
+        ].join('/')}
+        active={active}
+        ready={canCheck}
+        snapshot={snapshot}
+        run={run}
+      />
     </section>
   );
 }

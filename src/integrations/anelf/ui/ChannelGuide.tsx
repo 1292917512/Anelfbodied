@@ -6,29 +6,21 @@ import { resolveSkillName } from '../skill';
 
 export function ChannelGuide({
   snapshot,
-  blocked,
+  active,
+  ready,
   run,
 }: {
   snapshot: Snapshot;
-  blocked: boolean;
+  active: boolean;
+  ready: boolean;
   run(task: () => Promise<unknown>): void;
 }) {
-  const ready = !blocked && snapshot.connection.status === 'online' && !snapshot.connection.busy;
   const [includeToken, setIncludeToken] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [check, setCheck] = useState<{ report: AccessReport; target: string }>();
-  const target = [
-    snapshot.settingsRevision,
-    snapshot.model?.revision,
-    snapshot.connection.session,
-  ].join('/');
-  const report = check?.target === target && ready ? check.report : undefined;
+  const [check, setCheck] = useState<{ report: AccessReport; time: Date }>();
   useEffect(() => {
-    if (!ready) {
-      setIncludeToken(false);
-      setCheck(undefined);
-    }
-  }, [ready]);
+    if (!active || !ready) setIncludeToken(false);
+  }, [active, ready]);
   useEffect(() => {
     const hide = () => {
       if (document.hidden) setIncludeToken(false);
@@ -36,6 +28,8 @@ export function ChannelGuide({
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
   }, []);
+  if (!active) return null;
+  const report = ready ? check?.report : undefined;
   const skillName = resolveSkillName(snapshot.settings.skillName);
   const plain = channelGuide(skillName, { url: snapshot.apiUrl, token: '' });
   const masked = channelGuide(skillName, { url: snapshot.apiUrl, token: maskedToken });
@@ -63,7 +57,7 @@ export function ChannelGuide({
             setCheck(undefined);
             run(async () => {
               try {
-                setCheck({ target, report: await window.embodied.checkAccess() });
+                setCheck({ report: await window.embodied.checkAccess(), time: new Date() });
               } finally {
                 setChecking(false);
               }
@@ -88,8 +82,11 @@ export function ChannelGuide({
           让 AI 安装技能
         </button>
       </div>
-      {report && (
+      {check && report && (
         <p className="access-result" role="status" data-status={report.status}>
+          <time dateTime={check.time.toISOString()}>
+            上次检查 {check.time.toLocaleTimeString('zh-CN', { hour12: false })}
+          </time>
           {report.server && <strong>{report.server} · </strong>}
           {report.message}
         </p>

@@ -647,6 +647,16 @@
   color: var(--green);
   background: var(--soft);
 }
+.access-result time {
+  display: block;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 2px;
+}
+.context-reset {
+  display: block;
+  color: var(--warning);
+}
 .guide-actions button {
   padding: 7px 13px;
 }
