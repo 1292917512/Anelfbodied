@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { replyParts } from '../../shared/reply-text';
 import type { CompanionState } from '../../contracts/client';
 import type { PetState } from './engine';
 import { Icon } from '../components/Icon';
@@ -92,7 +93,28 @@ export function PetBubble({
   const reading = useRef({ follow: true, top: 0, streamed: false });
   const [away, setAway] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const isReply = Boolean(state.text && state.text === companion.replyPreview);
+  const isReply = Boolean(state.text && state.replyId);
+  const preview = useMemo(() => {
+    if (!isReply) return;
+    const parts = replyParts(state.text);
+    if (!parts) return;
+    return {
+      hasCode: parts.some((part) => part.kind === 'code'),
+      content: parts.map((part, i) => {
+        if (part.kind === 'code')
+          return (
+            <code className="bubble-code" key={i}>
+              {part.text}
+            </code>
+          );
+        if (part.kind === 'inline') return <code key={i}>{part.text}</code>;
+        if (part.kind === 'strong' || part.kind === 'heading')
+          return <strong key={i}>{part.text}</strong>;
+        return part.text;
+      }),
+    };
+  }, [isReply, state.text]);
+  const canOpenReply = isReply && (showHistory || preview?.hasCode);
   useLayoutEffect(() => {
     // The draft clears before the final bubble arrives. Keep its reading position for this turn.
     reading.current = { follow: true, top: 0, streamed: false };
@@ -167,7 +189,7 @@ export function PetBubble({
               <Icon name="down" />
             </button>
           )}
-          {composing && !showHistory && (
+          {composing && !canOpenReply && (
             <button
               className="icon-button"
               title="打开对话面板"
@@ -202,16 +224,16 @@ export function PetBubble({
       )}
       {state.text && (
         <p ref={answerText} className="bubble-text" dir="auto" aria-live="polite">
-          {state.text}
+          {preview?.content ?? state.text}
         </p>
       )}
-      {showHistory && isReply && (
+      {canOpenReply && (
         <button
           className="bubble-history"
-          onClick={() => history(companion.replyId)}
+          onClick={() => history(state.replyId)}
           title="从这条回复的开头阅读"
         >
-          查看对话记录 ↗
+          {preview?.hasCode ? '在对话中查看代码' : '查看对话记录'} ↗
         </button>
       )}
       {thinking && companion.draft && (

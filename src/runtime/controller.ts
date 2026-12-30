@@ -17,6 +17,7 @@ import type { ActionDriver, ControlService, ReceiptWait } from './ports';
 import { ModelRegistry } from './model-registry';
 interface Job {
   owner: string;
+  replyId?: string;
   command: Command;
   hash: string;
   receipt: Receipt;
@@ -48,7 +49,7 @@ export class Controller extends EventEmitter implements ControlService {
   commandDeadline(owner: string, id: string): number {
     return this.journal.get(owner, id)?.expiresAt ?? this.now() + maxLifetimeMs;
   }
-  submit(owner: string, input: unknown): Receipt {
+  submit(owner: string, input: unknown, origin?: { replyId: string }): Receipt {
     const command = commandSchema.parse(input);
     const hash = createHash('sha256').update(JSON.stringify(command)).digest('hex');
     const existing = this.journal.get(owner, command.id);
@@ -88,6 +89,7 @@ export class Controller extends EventEmitter implements ControlService {
     });
     const job: Job = {
       owner,
+      replyId: origin?.replyId,
       command,
       hash,
       receipt,
@@ -287,7 +289,7 @@ export class Controller extends EventEmitter implements ControlService {
               this.finish(job, 'failed', detail);
               break;
             }
-            const result = await this.driver.execute(action, job.abort.signal);
+            const result = await this.driver.execute(action, job.abort.signal, job.replyId);
             job.receipt.results.push(result);
             if (result.outcome === 'completed') {
               job.receipt.completed++;

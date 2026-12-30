@@ -44,7 +44,7 @@ export class AnelfClient extends EventEmitter {
   // A terminal event can precede the same reply on the long-lived session stream.
   private readonly recentTurns = new Map<string, ReplyScope>();
   private readonly recentReplies = new Set<string>();
-  private bubble?: { owner: string; id: string };
+  private bubble?: { owner: string; id: string; target: string };
   private messageStreams?: boolean;
   private refreshing?: AbortController;
   private stopped = false;
@@ -91,18 +91,22 @@ export class AnelfClient extends EventEmitter {
     this.bubble = undefined;
     await this.controller.cancel(bubble.owner, { id: bubble.id });
   }
+  replyTarget(id: string): string | undefined {
+    const target = this.bubble?.id === id ? this.bubble.target : undefined;
+    if (
+      target &&
+      this.state.messages.some((line) => line.id === target && line.role === 'assistant')
+    )
+      return target;
+  }
   live() {
     const { status, detail, draft, busy, turnError } = this.state;
-    const latest = this.state.messages.at(-1);
-    const reply = latest?.id.startsWith('reply-') ? latest : undefined;
     return {
       status,
       detail,
       draft,
       busy,
       turnError,
-      replyPreview: reply && replyPreview(reply.text),
-      replyId: reply?.id,
       turn: this.state.session,
     };
   }
@@ -451,7 +455,14 @@ export class AnelfClient extends EventEmitter {
     // An ascending page can end before the present. The UI retains only the newest 100 rows.
     if (cursor && rows.length >= historyLimit) rows = await read(historyLimit);
     if (signal.aborted || generation !== this.generation) return;
-    this.state.messages = mergeHistory(this.state.messages, rows, this.controlToken);
+    this.state.messages = mergeHistory(
+      this.state.messages,
+      rows,
+      this.controlToken,
+      (localId, historyId) => {
+        if (this.bubble?.id === localId) this.bubble.target = historyId;
+      },
+    );
   }
   private async run(generation: number, signal: AbortSignal): Promise<void> {
     let attempt = 0;
@@ -609,14 +620,18 @@ export class AnelfClient extends EventEmitter {
       const owner = this.owner();
       if (!this.controller.get(owner, id)) {
         void this.dismissReply();
-        this.controller.submit(owner, {
-          protocol: PROTOCOL,
-          id,
-          session: this.state.session,
-          expiresAt: Date.now() + 60000,
-          commands: [{ action: 'say', text: replyPreview(text), durationMs: 8000 }],
-        });
-        this.bubble = { owner, id };
+        this.controller.submit(
+          owner,
+          {
+            protocol: PROTOCOL,
+            id,
+            session: this.state.session,
+            expiresAt: Date.now() + 60000,
+            commands: [{ action: 'say', text: replyPreview(text), durationMs: 8000 }],
+          },
+          { replyId: id },
+        );
+        this.bubble = { owner, id, target: id };
       }
     } catch {
       this.state.detail = '回复气泡未显示，请在对话记录中查看';

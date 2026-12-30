@@ -489,11 +489,10 @@ async function start(): Promise<void> {
     const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);
     if (!view.success || (event.sender !== petContents && event.sender !== panelContents)) return;
     const replyId =
-      view.data === 'history' && typeof target === 'string' && target === anelf.live().replyId
-        ? target
-        : undefined;
+      view.data === 'history' && typeof target === 'string' ? anelf.replyTarget(target) : undefined;
     desktop.showPanel(view.data, replyId);
-    if (replyId) void anelf.dismissReply(replyId).catch(() => log('reply-dismiss-failed'));
+    if (replyId && typeof target === 'string')
+      void anelf.dismissReply(target).catch(() => log('reply-dismiss-failed'));
   });
   listen('pet:focus', (event, focus: unknown) => {
     if (event.sender === petContents) {

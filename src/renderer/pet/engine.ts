@@ -5,6 +5,7 @@ import { defaultPlacement, type PetPlacement } from '../../shared/geometry';
 export interface PetState extends PetPlacement {
   face: Extract<Action, { action: 'emote' }>['name'];
   text: string;
+  replyId?: string;
   question: string;
   prompt?: { id: string; deadline: number };
   options: string[];
@@ -40,6 +41,7 @@ export class PetEngine {
       return;
     }
     this.current?.finish({ outcome: 'unknown', detail: 'Replaced by another renderer command' });
+    this.state.replyId = order.action.action === 'say' ? order.replyId : undefined;
     this.run(order.id, order.action);
   }
   answer(id: string, text: string): void {
@@ -113,6 +115,7 @@ export class PetEngine {
         ...this.state,
         face: 'neutral',
         text: '',
+        replyId: undefined,
         question: '',
         prompt: undefined,
         options: [],

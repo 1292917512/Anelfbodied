@@ -3523,6 +3523,45 @@ test('history keeps a reading anchor and the selected search hit as older messag
   });
 });
 
+test('short code replies in the pet bubble open their exact source without changing the draft', async () => {
+  const rows = [{ role: 'user', content: '写一个小例子' }];
+  await withChatHistory(rows, async (emit) => {
+    await panel.getByLabel('输入消息').fill('待会再发');
+    await panel.getByRole('button', { name: '收起浮层' }).click();
+    const sample = 'console.log("你好，桌宠")';
+    const content = '**试一下**这行代码。\n```js\n' + sample + '\n```';
+    emit({ type: 'reply', turn_id: 'code-sample', content });
+    await expect(pet.locator('.bubble-code')).toHaveText(sample);
+    await expect(pet.locator('.bubble-text strong')).toHaveText('试一下');
+    rows.push({ role: 'assistant', content }, { role: 'user', content: '后续问题' });
+    emit({ type: 'resync' });
+    await expect
+      .poll(() =>
+        panel.evaluate(
+          async () => (await window.embodied.snapshot()).connection.messages.at(-1)?.id,
+        ),
+      )
+      .toBe('history-3');
+    await pet.getByRole('button', { name: '在对话中查看代码' }).click();
+    await expect(pet.locator('.bubble-code')).toHaveCount(0);
+    await expect(panel.locator('.message[aria-current] pre code')).toHaveText(sample);
+    await expect(panel.getByLabel('输入消息')).toHaveValue('待会再发');
+    await expect(panel.getByRole('button', { name: '复制代码' })).toBeInViewport();
+    await panel.getByRole('button', { name: '收起浮层' }).click();
+    emit({ type: 'reply', turn_id: 'same-words', content });
+    await expect(pet.locator('.bubble-code')).toHaveText(sample);
+    await pet.getByRole('button', { name: '在对话中查看代码' }).click();
+    await expect(pet.locator('.bubble-text')).toHaveCount(0);
+    await request(
+      '/v1/commands',
+      command('reply-fake', [{ action: 'say', text: content, durationMs: 5000 }]),
+    );
+    await expect(pet.locator('.bubble-text')).toHaveText(content);
+    await expect(pet.locator('.bubble-code, .bubble-history')).toHaveCount(0);
+    await request('/v1/cancel', { id: 'reply-fake' });
+  });
+});
+
 test('panel composes, searches, copies and stops only the current channel reply', async () => {
   let live: ServerResponse | undefined;
   const messages: string[] = [];

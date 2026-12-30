@@ -24,6 +24,7 @@ export function mergeHistory(
   previous: ChatLine[],
   rows: HistoryRow[],
   controlToken?: string,
+  linked?: (localId: string, historyId: string) => void,
 ): ChatLine[] {
   const saved = new Map<string, ChatLine>();
   const local: ChatLine[] = [];
@@ -41,7 +42,10 @@ export function mergeHistory(
       const match = local.findIndex(
         (line) => line.role === row.role && line.text.trim() === text.trim(),
       );
-      if (match >= 0) local.splice(match, 1);
+      if (match >= 0) {
+        linked?.(local[match]!.id, id);
+        local.splice(match, 1);
+      }
     }
     saved.set(id, { id, role: row.role, text });
   }

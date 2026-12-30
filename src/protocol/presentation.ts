@@ -12,7 +12,12 @@ export interface ReceiptSummary extends Receipt {
 /** Messages between a host adapter and its presentation process. */
 export const presentationOrderSchema = z.discriminatedUnion('type', [
   z
-    .object({ type: z.literal('execute'), id: z.string().min(1).max(100), action: actionSchema })
+    .object({
+      type: z.literal('execute'),
+      id: z.string().min(1).max(100),
+      action: actionSchema,
+      replyId: z.string().min(1).max(100).optional(),
+    })
     .strict(),
   z.object({ type: z.literal('cancel'), id: z.string().min(1).max(100) }).strict(),
 ]);

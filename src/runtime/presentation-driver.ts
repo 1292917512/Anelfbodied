@@ -28,7 +28,7 @@ export class PresentationDriver implements ActionDriver {
       return false;
     }
   }
-  execute(action: Action, signal: AbortSignal): Promise<ActionResult> {
+  execute(action: Action, signal: AbortSignal, replyId?: string): Promise<ActionResult> {
     if (signal.aborted) return Promise.resolve({ outcome: 'cancelled' });
     if (!this.available)
       return Promise.resolve({ outcome: 'failed', detail: 'Presentation frontend is not ready' });
@@ -65,7 +65,12 @@ export class PresentationDriver implements ActionDriver {
       };
       this.pending = { id, settle };
       signal.addEventListener('abort', cancel, { once: true });
-      this.send({ type: 'execute', id, action });
+      this.send({
+        type: 'execute',
+        id,
+        action,
+        ...(replyId && action.action === 'say' ? { replyId } : {}),
+      });
     });
   }
 }

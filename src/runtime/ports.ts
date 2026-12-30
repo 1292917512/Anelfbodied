@@ -18,7 +18,7 @@ export interface ReceiptWait {
 /** Transport-independent command, discovery and receipt operations. */
 export interface ControlService {
   capabilities(): ReturnType<typeof capabilities> & { model?: ModelCapabilities };
-  submit(owner: string, input: unknown): Receipt;
+  submit(owner: string, input: unknown, origin?: { replyId: string }): Receipt;
   commandDeadline(owner: string, id: string): number;
   get(owner: string, id: string): Receipt | undefined;
   list(owner?: string, query?: ReceiptQuery): Receipt[];
@@ -28,7 +28,7 @@ export interface ControlService {
 
 /** Resolves only after presentation finishes or cancellation stops its effects. */
 export interface ActionDriver {
-  execute(action: Action, signal: AbortSignal): Promise<ActionResult>;
+  execute(action: Action, signal: AbortSignal, replyId?: string): Promise<ActionResult>;
 }
 
 /** A platform adapter delivers orders and can reset an unresponsive frontend. */

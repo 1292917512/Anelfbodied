@@ -82,8 +82,6 @@ export interface CompanionState extends Pick<
   connectionUpdating?: boolean;
   visible?: boolean;
   turn?: string;
-  replyPreview?: string;
-  replyId?: string;
   placement?: PetPlacement;
   active: boolean;
   volume?: number;

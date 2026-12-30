@@ -208,6 +208,27 @@
 .bubble-text.draft {
   color: light-dark(#335950, #c9e9dd);
 }
+.bubble-text code {
+  font:
+    12px/1.6 Consolas,
+    'Cascadia Mono',
+    monospace;
+  color: var(--green);
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.bubble-text .bubble-code {
+  display: block;
+  border-radius: 8px;
+  margin-block: 5px;
+  padding: 6px 8px;
+  tab-size: 2;
+  direction: ltr;
+}
+.bubble-code:only-child {
+  margin-block: 0;
+}
 .pet-bubble .bubble-history {
   align-self: end;
   margin: -4px -4px -4px 0;

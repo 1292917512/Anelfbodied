@@ -67,7 +67,7 @@ export function PanelGuide({
             <Icon name="close" />
           </button>
         </header>
-        <div className="detail-scroll">
+        <div className="guide-scroll">
           <div className="guide-gestures">
             <p>
               <b>单击</b>桌宠打开轮盘，<b>双击</b>在它身边聊天。
