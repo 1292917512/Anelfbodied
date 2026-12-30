@@ -52,6 +52,7 @@ export function useBehavior(
   return {
     frame,
     reduced,
+    tilt: visible && !reduced && !suppressed && behavior?.id === 'drag',
     id: behavior?.id ?? 'idle',
     mark: !performing && bound !== '' ? feedback?.mark : undefined,
     sequence: behavior?.id === pulse.id ? pulse.sequence : 0,

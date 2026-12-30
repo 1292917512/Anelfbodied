@@ -29,6 +29,7 @@
   outline: none;
 }
 .skin-look,
+.skin-grip,
 .skin-frame {
   display: grid;
   place-items: center;
@@ -43,6 +44,13 @@
 }
 .pet-body.pressed .skin-look {
   scale: 0.98 1.02;
+}
+.skin-grip {
+  rotate: 0deg;
+  transition: rotate 180ms var(--ease);
+}
+.pet-anchor[data-behavior='drag'] .skin-grip {
+  transition-duration: 95ms;
 }
 .skin-frame {
   filter: drop-shadow(0 7px 6px #0002);
@@ -392,6 +400,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .skin-grip,
   .skin-look {
     transition: none;
   }

@@ -12,6 +12,7 @@ import {
 } from '../../shared/geometry';
 import type { CompanionState, PanelView } from '../../contracts/client';
 import { usePetGestures } from './usePetGestures';
+import { useDragTilt } from './useDragTilt';
 import { usePointerRegions } from './usePointerRegions';
 import { useBehavior } from './useBehavior';
 import { observeState } from '../observe-state';
@@ -251,6 +252,7 @@ export function Pet() {
   }, [state.x, state.y, state.bounds, companion.placement]);
   const { x, y } = petAnchor(size, state, scale, state.bounds);
   const visible = visibleModelBounds({ x, y }, diameter, controlBounds);
+  const tilt = useDragTilt(behavior.tilt, gestures.drag, x, diameter, visible);
   const [occupied, setOccupied] = useState<Bounds>();
   useLayoutEffect(() => {
     const bubble = wheel && pointer.anchor.current?.querySelector<HTMLElement>('.pet-bubble');
@@ -334,29 +336,31 @@ export function Pet() {
           aria-expanded={wheel}
         >
           <span className="skin-look" ref={lookLayer}>
-            <span className="skin-frame" ref={behavior.frame}>
-              {skin && companion.appearance ? (
-                <ModelView
-                  skin={skin}
-                  revision={companion.appearance.revision}
-                  behavior={behavior.id}
-                  sequence={behavior.sequence}
-                  session={(session) => {
-                    model.current = session;
-                    session?.setVisible(companion.visible !== false);
-                    session?.setVolume(companion.volume ?? 1);
-                  }}
-                  status={(status, detail) =>
-                    window.embodied.modelStatus({
-                      revision: companion.appearance!.revision,
-                      status,
-                      detail,
-                    })
-                  }
-                />
-              ) : (
-                <SkinSprite />
-              )}
+            <span className="skin-grip" ref={tilt}>
+              <span className="skin-frame" ref={behavior.frame}>
+                {skin && companion.appearance ? (
+                  <ModelView
+                    skin={skin}
+                    revision={companion.appearance.revision}
+                    behavior={behavior.id}
+                    sequence={behavior.sequence}
+                    session={(session) => {
+                      model.current = session;
+                      session?.setVisible(companion.visible !== false);
+                      session?.setVolume(companion.volume ?? 1);
+                    }}
+                    status={(status, detail) =>
+                      window.embodied.modelStatus({
+                        revision: companion.appearance!.revision,
+                        status,
+                        detail,
+                      })
+                    }
+                  />
+                ) : (
+                  <SkinSprite />
+                )}
+              </span>
             </span>
           </span>
         </button>

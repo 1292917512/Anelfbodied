@@ -7,11 +7,11 @@ export const drag: BehaviorPreset = {
   matches: ({ signals }) => signals.has('drag'),
   feedback: {
     frames: [
-      { rotation: -3, scaleX: 0.97, scaleY: 1.03 },
-      { rotation: 3, scaleX: 0.97, scaleY: 1.03 },
-      { rotation: -3, scaleX: 0.97, scaleY: 1.03 },
+      { rotation: -0.7, scaleX: 0.98, scaleY: 1.02 },
+      { rotation: 0.7, scaleX: 0.98, scaleY: 1.02 },
+      { rotation: -0.7, scaleX: 0.98, scaleY: 1.02 },
     ],
-    durationMs: 900,
+    durationMs: 2100,
     loop: true,
     easing: 'smooth',
   },

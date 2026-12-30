@@ -165,7 +165,7 @@ async function steadyModel() {
   await pet.emulateMedia({ reducedMotion: 'reduce' });
   await pet.addStyleTag({
     content:
-      '.skin-look, .skin-frame { transform: none !important; rotate: none !important; scale: none !important; animation: none !important; }',
+      '.skin-look, .skin-grip, .skin-frame { transform: none !important; rotate: none !important; scale: none !important; animation: none !important; }',
   });
 }
 
@@ -4178,6 +4178,55 @@ test('breathing eases through its crest and stops on a live motion preference ch
   await expect(frame).toHaveCSS('transform', 'none');
   await pet.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(looping).toBe(true);
+});
+
+test('default drag leans around the grab point, settles on pause and stops on reduced motion', async () => {
+  await pet.emulateMedia({ reducedMotion: 'no-preference' });
+  await probePointer();
+  const grip = await modelHitPoint();
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => w.webContents.getURL().includes('view=pet'))!
+      .focus(),
+  );
+  await expectPointerAt(grip.x, grip.y, false);
+  await pet.mouse.move(grip.x, grip.y);
+  await pet.mouse.down();
+  await pet.mouse.move(grip.x + 10, grip.y);
+  const layer = pet.locator('.skin-grip');
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'drag');
+  const sweep = async (step: number) => {
+    await layer.evaluate((el) => {
+      const samples: number[] = [];
+      Reflect.set(window, 'angles', samples);
+      const frame = () => {
+        samples.push(parseFloat(getComputedStyle(el).rotate) || 0);
+        if (Reflect.get(window, 'angles') === samples) requestAnimationFrame(frame);
+      };
+      frame();
+    });
+    await app.evaluate(async (_, distance) => {
+      const cursor = (globalThis as unknown as { pointerProbe: PointerProbe }).pointerProbe;
+      for (let i = 0; i < 16; i++) {
+        cursor.x += distance;
+        await new Promise((resolve) => setTimeout(resolve, 19));
+      }
+    }, step);
+    return pet.evaluate(() => {
+      const values = Reflect.get(window, 'angles') as number[];
+      Reflect.deleteProperty(window, 'angles');
+      return values;
+    });
+  };
+  expect(Math.min(...(await sweep(-6)))).toBeLessThan(-0.8);
+  expect(Math.max(...(await sweep(6)))).toBeGreaterThan(0.8);
+  await expect.poll(() => layer.evaluate((el) => getComputedStyle(el).rotate)).toBe('0deg');
+  await pet.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(layer).toHaveCSS('transition-property', 'none');
+  expect(Math.max(...(await sweep(-6)).map(Math.abs))).toBe(0);
+  await pet.mouse.up();
+  await expectCaptured(false);
+  await expect(pet.locator('.pet-anchor')).toHaveAttribute('data-behavior', 'idle');
 });
 
 test('generic drag feedback settles into a running idle animation', async () => {

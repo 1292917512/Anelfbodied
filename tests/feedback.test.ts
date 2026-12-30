@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BehaviorFeedback } from '../src/renderer/pet/feedback';
+import { dragAngle } from '../src/renderer/pet/useDragTilt';
 import { behaviors } from '../src/composition/behaviors';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -32,6 +33,15 @@ function fixture() {
 }
 
 describe('behavior pose transitions', () => {
+  it('limits tilt by drag speed, space and time since the previous sample', () => {
+    expect(dragAngle(4, 20, 140, 100)).toBeCloseTo(-dragAngle(-4, 20, 140, 100));
+    expect(dragAngle(4, 20, 140, 100)).toBeLessThan(dragAngle(10, 20, 140, 100));
+    expect(dragAngle(80, 16, 140, 100)).toBeLessThanOrEqual(5.5);
+    expect(dragAngle(80, 16, 140, 2)).toBeLessThan(0.6);
+    expect(dragAngle(80, 16, 140, 0)).toBe(0);
+    expect(dragAngle(-800, 16, 140, 100)).toBe(0);
+    expect(dragAngle(80, 250, 140, 100)).toBe(0);
+  });
   it('connects drag, drop and idle without resetting the sampled pose', () => {
     const { player, animate, pose } = fixture();
     player.play(behaviors.get('drag')!.feedback);
