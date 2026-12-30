@@ -67,6 +67,19 @@ function fixture(initial?: string) {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('keeps direct access credentials out of every channel field', async () => {
+    const { service } = fixture();
+    const value = 'abm_' + 'x'.repeat(43);
+    for (const field of ['baseUrl', 'userId', 'sessionId', 'skillName', 'token']) {
+      await expect(
+        service.configure({
+          [field]: field === 'baseUrl' ? 'http://127.0.0.1:46187/agent/' + value + '/mcp' : value,
+          connect: false,
+        }),
+      ).rejects.toThrow();
+    }
+    expect(service.snapshot().settings.hasToken).toBe(false);
+  });
   it('only retries context for the opted-in live conversation', async () => {
     const { service, channel } = fixture();
     await service.configure({ baseUrl: 'https://example.test' });

@@ -147,6 +147,17 @@ async function fixture(driver: ActionDriver) {
 }
 
 describe('Anelf HTTP channel adapter', () => {
+  it('rejects a direct MCP link pasted into the conversation before starting a turn', async () => {
+    const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
+    await f.client.connect(f.config);
+    await expect.poll(() => f.client.snapshot().status).toBe('online');
+    const count = f.requests.length;
+    await expect(
+      f.client.send('http://127.0.0.1:46187/agent/abm_' + 'd'.repeat(43) + '/mcp'),
+    ).rejects.toThrow('MCP 专用地址');
+    expect(f.requests).toHaveLength(count);
+    expect(f.client.snapshot()).toMatchObject({ busy: false, messages: [] });
+  });
   it('uses the last confirmed row to reconcile a gap, caps large gaps and never speaks history', async () => {
     const f = await fixture({ execute: async () => ({ outcome: 'completed' }) });
     f.state.supportsMessageStreams = true;

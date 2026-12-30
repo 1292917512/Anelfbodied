@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { directMcpPath } from '../shared/mcp-configuration';
 import { z } from 'zod';
 import {
   accessChangeSchema,
@@ -61,7 +62,7 @@ export class McpAccess extends EventEmitter {
     const credential = createHmac('sha256', this.key)
       .update('AnelfBodied/MCP/1/' + scope + '/' + nonce)
       .digest('base64url');
-    return '/agent/abm_' + credential + '/mcp';
+    return directMcpPath(credential);
   }
   private interfaces() {
     try {

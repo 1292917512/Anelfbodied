@@ -8,12 +8,12 @@ import type { ConnectionState } from '../../contracts/channel';
 import { consumeSse } from './sse';
 import { checkStreamResponse, connectionFailure, ConnectionFailure } from './connection-error';
 import { channelGuide, displayDelta, guideForDisplay } from './guide';
+import { containsMcpCredential, type LocalControlConnection } from '../../shared/mcp-configuration';
 import { resolveSkillName } from './skill';
 import { historyCursor, historyLimit, mergeHistory, type HistoryRow } from './history';
 import { checkAnelfAccess } from './access';
 import { SessionContext, type Interaction, type PetContextSource } from './context';
 import type { AccessReport } from './contracts';
-import type { LocalControlConnection } from '../../shared/mcp-configuration';
 
 interface Turn {
   id: string;
@@ -185,6 +185,10 @@ export class AnelfClient extends EventEmitter {
     this.notify();
   }
   async send(text: string): Promise<boolean> {
+    if (containsMcpCredential(text))
+      throw new Error(
+        '消息中含有 MCP 专用地址。请将地址填入 Agent 的 MCP 设置，避免在对话中发送。',
+      );
     return this.sendMessage(text, this.skillSelection());
   }
   async sendGuide(local: LocalControlConnection): Promise<void> {

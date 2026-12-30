@@ -1,4 +1,5 @@
 import { validChannelAddress } from './address';
+import { containsMcpCredential } from '../../shared/mcp-configuration';
 
 export const userPattern = /^[^#\s]+$/;
 export const skillPattern = /^$|^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/;
@@ -9,6 +10,10 @@ export function canonicalAddress(input: string) {
 
 type Fields = Record<'baseUrl' | 'token' | 'userId' | 'sessionId' | 'skillName', string>;
 export function fieldError(form: Fields): { field: keyof Fields; message: string } | undefined {
+  for (const field of ['baseUrl', 'token', 'userId', 'sessionId', 'skillName'] as const) {
+    if (containsMcpCredential(form[field]))
+      return { field, message: '这里需要对话频道的配置。请将专用地址填入 Agent 的 MCP 设置。' };
+  }
   if (!validChannelAddress(form.baseUrl.trim()))
     return {
       field: 'baseUrl',

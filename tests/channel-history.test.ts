@@ -2,6 +2,28 @@ import { expect, it } from 'vitest';
 import { historyCursor, mergeHistory } from '../src/integrations/anelf/history';
 import { displayDelta, maskedToken } from '../src/integrations/anelf/guide';
 
+it('masks direct link credentials in history and every possible SSE split including one-character chunks', () => {
+  const secret = 'abm_' + 'A-b_'.repeat(10) + 'ab9';
+  const text = 'http://192.168.0.8:46188/agent/' + secret + '/mcp';
+  const safe = text.replace(secret, maskedToken);
+  for (let split = 0; split <= text.length; split++) {
+    const a = displayDelta(text.slice(0, split));
+    const b = displayDelta(a.held + text.slice(split));
+    expect(a.text + b.text).toBe(safe);
+    expect(b.held).toBe('');
+  }
+  let actual = '',
+    held = '';
+  for (const char of text) {
+    const part = displayDelta(held + char, 'another-control-token-for-tests');
+    held = part.held;
+    actual += part.text;
+    expect(actual).not.toContain('abm_');
+  }
+  expect(actual).toBe(safe);
+  expect(mergeHistory([], [{ id: 8, role: 'assistant', content: text }])[0]?.text).toBe(safe);
+});
+
 it('masks echoed local credentials before merging history and at every streaming split', () => {
   const token = 'acac' + '123abcd'.repeat(8);
   for (let split = 0; split <= token.length; split++) {
