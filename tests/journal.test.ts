@@ -271,6 +271,41 @@ describe('receipt persistence', () => {
     await next.close();
   });
 
+  it('recovers interrupted work even when the journal has no space for a restart message', () => {
+    const file = temporary();
+    const now = Date.now();
+    const rows = Array.from({ length: 1950 }, (_, i) => entry(String(i), now, 'x'.repeat(4000)));
+    const first = entry('first', now, '已确认的回答');
+    const next = entry('next', now);
+    const records = [
+      ...rows,
+      { ...first, receipt: { ...first.receipt, status: 'running', total: 2 } },
+      { ...next, receipt: { ...next.receipt, status: 'accepted', completed: 0, results: [] } },
+    ];
+    const encode = () => JSON.stringify({ version: 1, records, fences: {} });
+    let excess = Buffer.byteLength(encode()) - 8_000_000;
+    for (const row of rows) {
+      if (excess <= 0) break;
+      const remove = Math.min(3999, excess);
+      row.receipt.results[0]!.answer = 'x'.repeat(4000 - remove);
+      excess -= remove;
+    }
+    const full = encode();
+    expect(Buffer.byteLength(full)).toBe(8_000_000);
+    writeFileSync(file, full);
+    const journal = new Journal(file, () => now + 1);
+    expect(journal.get('external', 'first')?.receipt).toEqual({
+      ...first.receipt,
+      status: 'unknown',
+      total: 2,
+    });
+    expect(journal.get('external', 'next')?.receipt.status).toBe('unknown');
+    expect(() => journal.put(entry('overflow', now))).toThrow('storage is full');
+    const restored = new Journal(file, () => now + 2);
+    expect(restored.list('external', { limit: 2 })).toEqual(journal.list('external', { limit: 2 }));
+    expect(read(file).records).toHaveLength(records.length);
+  });
+
   it('counts bytes, rolls back an oversized update and keeps the previous record usable', () => {
     const file = temporary();
     const now = Date.now();

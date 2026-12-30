@@ -47,19 +47,28 @@ export class Journal {
   ) {
     if (file && existsSync(file)) {
       const content = readFileSync(file, 'utf8');
-      if (Buffer.byteLength(content) > byteLimit)
-        throw new Error('Receipt journal exceeds size limit');
+      let remaining = byteLimit - Buffer.byteLength(content);
+      if (remaining < 0) throw new Error('Receipt journal exceeds size limit');
       const data = fileSchema.parse(JSON.parse(content));
       let interrupted = false;
       for (const record of data.records) {
         if (!terminal(record.receipt)) {
           interrupted = true;
-          record.receipt = {
+          const recovered: Receipt = {
             ...record.receipt,
             status: 'unknown',
             updatedAt: now(),
             detail: 'Client restarted before execution was confirmed',
           };
+          const growth =
+            Buffer.byteLength(JSON.stringify(recovered)) -
+            Buffer.byteLength(JSON.stringify(record.receipt));
+          // Even a full v1 file can fit "unknown" in place of "running" or
+          // "accepted". Keep the original progress and time if the note won't fit.
+          if (growth <= remaining) {
+            record.receipt = recovered;
+            remaining -= growth;
+          } else record.receipt.status = 'unknown';
         }
         this.records.set(recordKey(record.owner, record.receipt.id), record);
       }
