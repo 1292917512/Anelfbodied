@@ -59,6 +59,8 @@ Anelf HTTP/SSE、配置、技能和连接工具集中在 integrations/anelf/，�
 
 执行 ID 是宿主生成的单步标识，与外部整批命令 ID 分开。过期、重复或不属于当前执行的回执不得完成新的动作。前端仅负责本次呈现，整批结果由控制器汇总。
 
+宿主可以为来自会话的 `say` 呈现指令附加 `replyId`，让气泡定位到对应的本地回复。这个字段仅用于应用内部的呈现链路。外部命令不能填写它，回执仍以单步执行 ID 匹配。可在不显示会话历史的前端忽略该字段。
+
 ## 资源边界
 
 src/model/ 只定义模型契约、注册表和生命周期，不引用 PNG、Live2D、Electron 或 React。src/components/png/ 与 src/components/live2d/ 分别包含自己的配置、资源加载和渲染；互不引用。src/composition/ 是产品装配入口，注入主进程的 SkinLoader、前端的 ModelRenderer 以及组件构建资源。新增模型类型时不修改协议、控制器、MCP 或公共注册表。
