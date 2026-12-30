@@ -1550,6 +1550,27 @@ test(
     expect(
       (await panel.evaluate(async () => (await window.embodied.snapshot()).receipts)).at(-1)?.id,
     ).toBe('review-01');
+    const last = rows.last();
+    const lastId = await last.locator('.receipt-id').textContent();
+    if (!lastId) throw new Error('Missing last row');
+    const detail = rows.filter({ hasText: lastId });
+    await detail.locator('summary').click();
+    const copy = detail.getByRole('button', { name: '复制回答' });
+    await copy.focus();
+    await expect(copy).toBeInViewport();
+    const before = (await copy.boundingBox())!.y;
+    await request(
+      '/v1/commands',
+      command('new-during-read', [{ action: 'emote', name: 'happy', durationMs: 150 }]),
+    );
+    await expect(rows.first()).toContainText('new-during-read');
+    await expect(copy).toBeFocused({ timeout: 1800 });
+    expect(Math.abs((await copy.boundingBox())!.y - before)).toBeLessThan(2);
+    await copy.press('Enter');
+    await expect.poll(copied).toBe('测试回答'.repeat(150) + Number(lastId.slice(-2)));
+    await panel.getByRole('button', { name: /再显示/ }).click();
+    await expect(rows).toHaveCount(42);
+    await expect(detail.locator('details')).toHaveAttribute('open', '');
   },
 );
 

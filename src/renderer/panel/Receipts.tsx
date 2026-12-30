@@ -110,7 +110,8 @@ function matches(row: PanelReceipt, query: string) {
 }
 export function Receipts({ receipts, run }: { receipts: PanelReceipt[]; run: Run }) {
   const [filter, setFilter] = useState<Filter>('all');
-  const [limit, setLimit] = useState(pageSize);
+  const [requested, setRequested] = useState(pageSize);
+  const [readThrough, setReadThrough] = useState<number>();
   const [searching, setSearching] = useState(false);
   const [text, setText] = useState('');
   const view = useRef<HTMLElement>(null);
@@ -125,8 +126,26 @@ export function Receipts({ receipts, run }: { receipts: PanelReceipt[]; run: Run
     cancelled: matching.filter((r) => r.status === 'cancelled'),
   };
   const shown = groups[filter];
+  // Once the reader scrolls down, insert incoming rows without unmounting the last
+  // page item. Its open details, selection and keyboard focus must stay intact.
+  const limit =
+    readThrough === undefined
+      ? requested
+      : Math.max(requested, shown.findIndex((row) => row.rowId === readThrough) + 1);
+  const lastRow = shown[Math.min(shown.length, limit) - 1]?.rowId;
+  useEffect(() => {
+    const host = view.current?.closest('.detail-scroll');
+    if (!host) return;
+    const remember = () => {
+      if (host.scrollTop <= 1) setReadThrough(undefined);
+      else if (readThrough !== lastRow) setReadThrough(lastRow);
+    };
+    host.addEventListener('scroll', remember);
+    return () => host.removeEventListener('scroll', remember);
+  }, [readThrough, lastRow]);
   const reset = () => {
-    setLimit(pageSize);
+    setReadThrough(undefined);
+    setRequested(pageSize);
     view.current?.closest('.detail-scroll')?.scrollTo({ top: 0 });
   };
   const close = () => {
@@ -255,7 +274,8 @@ export function Receipts({ receipts, run }: { receipts: PanelReceipt[]; run: Run
           className="receipt-more"
           onClick={(event) => {
             const keyboard = event.detail === 0;
-            setLimit(limit + pageSize);
+            setRequested(limit + pageSize);
+            setReadThrough(shown[Math.min(shown.length, limit + pageSize) - 1]?.rowId);
             if (keyboard)
               requestAnimationFrame(() =>
                 view.current?.querySelectorAll<HTMLElement>('.receipt summary')[limit]?.focus(),
