@@ -148,6 +148,60 @@ it('authenticates an exact local link before parsing, isolates sessions and revo
   }
 });
 
+it('finishes waiting HTTP calls when a client terminates only its own session', async () => {
+  const link = new McpLink();
+  const controller = new Controller(
+    {
+      execute: (_, signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => resolve({ outcome: 'cancelled' }), { once: true });
+        }),
+    },
+    new Journal(),
+  );
+  const local = await startServer(controller, token, 0, [], link);
+  link.replace(direct);
+  const url = local.url + direct;
+  const a = sdk(url),
+    b = sdk(url);
+  try {
+    await Promise.all([a.client.connect(a.transport), b.client.connect(b.transport)]);
+    const pending = fetch(url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(2000),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'mcp-session-id': a.transport.sessionId!,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'tools/call',
+        params: {
+          name: 'pet_execute',
+          arguments: {
+            id: 'closing',
+            commands: [{ action: 'ask', question: 'Wait?', durationMs: 30000 }],
+          },
+        },
+      }),
+    }).then(
+      (r) => r.status,
+      () => 'timed out or disconnected',
+    );
+    await expect.poll(() => controller.get('external', 'closing')?.status).toBe('running');
+    await a.transport.terminateSession();
+    await expect.poll(() => controller.get('external', 'closing')?.status).toBe('cancelled');
+    expect(await pending).toBe(404);
+    expect((await b.client.listTools()).tools).toHaveLength(4);
+  } finally {
+    await Promise.all([a.client.close(), b.client.close()]);
+    await local.close();
+    await controller.close();
+  }
+});
+
 it('allows one private peer on the dedicated LAN route without exposing local HTTP endpoints', async () => {
   const link = new McpLink();
   const controller = new Controller(

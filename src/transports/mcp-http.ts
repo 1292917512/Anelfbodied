@@ -7,6 +7,12 @@ import type { ControlService } from '../runtime/ports';
 import { createMcp } from './mcp';
 import type { McpExtension } from './mcp-extension';
 
+function finish(response: Response, status: number) {
+  if (response.writableEnded || response.destroyed) return;
+  if (!response.headersSent) response.status(status);
+  response.end();
+}
+
 /** Retains bounded MCP sessions so SDK cancellation reaches the original tool call. */
 export function mountMcp(
   app: Express,
@@ -20,23 +26,28 @@ export function mountMcp(
       transport: StreamableHTTPServerTransport;
       close(): Promise<void>;
       touched: number;
-      active: number;
+      active: Set<Response>;
     }
   >();
   let initializing = 0;
   let closing = false;
   let generation = 0;
   const remove = (id?: string) => {
-    if (id && sessions.delete(id)) link?.sessionsChanged(sessions.size);
+    if (!id) return;
+    const session = sessions.get(id);
+    if (!session) return;
+    sessions.delete(id);
+    // The SDK aborts the tool and drops its pending JSON resolver on DELETE.
+    // Complete only that session's outstanding HTTP calls, never the DELETE itself.
+    for (const response of session.active) finish(response, 404);
+    session.active.clear();
+    link?.sessionsChanged(sessions.size);
   };
   const open = new Set<Response>();
   const reset = async () => {
     generation++;
     // Also finish requests waiting for a JSON result or an incomplete request body.
-    for (const response of open) {
-      if (!response.headersSent) response.status(401).end();
-      else response.end();
-    }
+    for (const response of open) finish(response, 401);
     open.clear();
     await Promise.allSettled([...sessions.values()].map((session) => session.close()));
   };
@@ -44,6 +55,7 @@ export function mountMcp(
     void reset();
   });
   const handle: RequestHandler = async (req, res) => {
+    if (res.writableEnded || res.destroyed) return;
     const current = generation;
     if (link && res.locals.grant !== current) {
       res.status(401).end();
@@ -60,16 +72,18 @@ export function mountMcp(
         res.status(404).json({ error: 'MCP session not found; initialize again' });
         return;
       }
-      if (session.active >= 32) {
-        res.status(429).end();
-        return;
+      if (req.method !== 'DELETE') {
+        if (session.active.size >= 32) {
+          res.status(429).end();
+          return;
+        }
+        session.active.add(res);
+        res.once('close', () => {
+          session.active.delete(res);
+          session.touched = Date.now();
+        });
       }
       session.touched = Date.now();
-      session.active++;
-      res.once('close', () => {
-        session.active--;
-        session.touched = Date.now();
-      });
       await session.transport.handleRequest(req, res, req.body);
       return;
     }
@@ -80,7 +94,7 @@ export function mountMcp(
     if (sessions.size + initializing >= 16) {
       // A crashed client may never send DELETE. Reclaim only idle sessions, oldest first.
       const idle = [...sessions.values()]
-        .filter((s) => !s.active)
+        .filter((s) => !s.active.size)
         .sort((a, b) => a.touched - b.touched)[0];
       if (!idle) {
         res.status(503).json({ error: 'MCP session capacity reached' });
@@ -104,7 +118,7 @@ export function mountMcp(
         },
       }),
       touched: Date.now(),
-      active: 1,
+      active: new Set([res]),
       close: async () => {
         remove(session.transport.sessionId);
         await mcp.close();
@@ -121,7 +135,7 @@ export function mountMcp(
       await session.transport.handleRequest(req, res, req.body);
     } finally {
       initializing--;
-      session.active--;
+      session.active.delete(res);
       if (!session.transport.sessionId) await session.close();
     }
   };
@@ -146,7 +160,7 @@ export function mountMcp(
   } else app.all('/mcp', handle);
   const timer = setInterval(() => {
     for (const session of sessions.values())
-      if (!session.active && session.touched < Date.now() - 15 * 60000)
+      if (!session.active.size && session.touched < Date.now() - 15 * 60000)
         void session.close().catch(() => {});
   }, 30000);
   timer.unref();

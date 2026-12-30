@@ -57,6 +57,7 @@ function finishRoutes(app: express.Express) {
   });
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (res.writableEnded || res.destroyed) return;
       if (res.headersSent) {
         res.end();
         return;
