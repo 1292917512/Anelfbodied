@@ -2,7 +2,9 @@
 
 独立的桌面具身客户端。AI 负责思考，客户端负责表达、移动、交互与真实执行回执。支持 PNG、序列帧、Live2D Cubism 3+；MCP 与 HTTP 消息协议共用执行核心，Anelf 频道作为独立业务接入。
 
-官网：[anelf.cn](https://anelf.cn)。
+[下载 Windows x64 最新版](https://github.com/1292917512/Anelfbodied/releases/latest) · [安装与升级](docs/installation.md) · [官网](https://anelf.cn)
+
+已安装的用户可在「连接 → 应用与更新」中检查更新。升级会保留原有设置、自定义皮肤和执行回执。
 
 ## 桌面操作
 

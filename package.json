@@ -1,7 +1,7 @@
 {
   "name": "anelfbodied",
   "productName": "AnelfBodied",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "An independent desktop companion with a shared message and MCP control runtime",
