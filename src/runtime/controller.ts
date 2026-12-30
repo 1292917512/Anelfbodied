@@ -160,24 +160,35 @@ export class Controller extends EventEmitter implements ControlService {
     if (!receipt) throw new ControlError('not_found', 'Command not found', 404);
     return structuredClone(receipt);
   }
-  async cancel(owner: string, target: Cancel): Promise<Receipt[]> {
-    let failure: unknown;
-    try {
-      if (target.session && !target.id) this.journal.fence(owner, target.session);
-    } catch (error) {
-      this.closed = true;
-      failure = error;
-    }
+  cancel(owner: string, target: Cancel): Promise<Receipt[]> {
     const jobs = [...this.jobs.values()].filter(
       (job) =>
         job.owner === owner &&
         (!target.id || job.command.id === target.id) &&
         (!target.session || job.command.session === target.session),
     );
-    for (const job of jobs) {
-      job.abort.abort('Cancelled by controller');
-      if (job.receipt.status === 'accepted') this.finish(job, 'cancelled');
+    return this.cancelJobs(owner, jobs, target.session && !target.id ? [target.session] : []);
+  }
+  /** Stop the owner's actual jobs, independently of the bounded history view. */
+  stopOwner(owner: string): Promise<Receipt[]> {
+    const jobs = [...this.jobs.values()].filter(
+      (job) => job.owner === owner && !terminal(job.receipt),
+    );
+    return this.cancelJobs(
+      owner,
+      jobs,
+      jobs.map((job) => job.command.session),
+    );
+  }
+  private async cancelJobs(owner: string, jobs: Job[], sessions: string[]): Promise<Receipt[]> {
+    let failure: unknown;
+    try {
+      if (sessions.length) this.journal.fence(owner, sessions);
+    } catch (error) {
+      this.closed = true;
+      failure = error;
     }
+    this.interrupt(jobs, 'Cancelled by controller');
     const receipts = await Promise.all(jobs.map((job) => job.done));
     if (failure) throw failure;
     return receipts;
@@ -185,11 +196,35 @@ export class Controller extends EventEmitter implements ControlService {
   async close(): Promise<void> {
     this.closed = true;
     const jobs = [...this.jobs.values()];
-    for (const job of jobs) {
-      job.abort.abort('Client shutting down');
-      if (job.receipt.status === 'accepted') this.finish(job, 'cancelled');
-    }
+    this.interrupt(jobs, 'Client shutting down');
     await Promise.all(jobs.map((job) => job.done));
+  }
+  private interrupt(jobs: Job[], reason: string) {
+    for (const job of jobs) job.abort.abort(reason);
+    const queued = jobs.filter((job) => job.receipt.status === 'accepted');
+    if (!queued.length) return;
+    const now = this.now();
+    for (const job of queued) {
+      clearTimeout(job.deadline);
+      job.receipt.status = 'cancelled';
+      job.receipt.updatedAt = now;
+    }
+    try {
+      this.journal.cancelQueued(queued);
+    } catch {
+      for (const job of queued) this.markUncertain(job);
+    }
+    // Observers only see the final state after the whole queued group is durable.
+    for (const job of queued) {
+      this.emit('receipt', structuredClone(job.receipt), job.owner);
+      this.settle(job);
+    }
+  }
+  private markUncertain(job: Job) {
+    job.receipt.status = 'unknown';
+    job.receipt.detail = 'Receipt could not be persisted';
+    this.closed = true;
+    this.journal.markUncertain(job.owner, job.receipt);
   }
   private publish(job: Job): void {
     job.receipt.updatedAt = this.now();
@@ -212,12 +247,12 @@ export class Controller extends EventEmitter implements ControlService {
     try {
       this.publish(job);
     } catch {
-      job.receipt.status = 'unknown';
-      job.receipt.detail = 'Receipt could not be persisted';
-      this.closed = true;
-      this.journal.markUncertain(job.owner, job.receipt);
+      this.markUncertain(job);
       this.emit('receipt', structuredClone(job.receipt), job.owner);
     }
+    this.settle(job);
+  }
+  private settle(job: Job) {
     this.jobs.delete(recordKey(job.owner, job.command.id));
     const queued = this.queue.indexOf(job);
     if (queued >= 0) this.queue.splice(queued, 1);

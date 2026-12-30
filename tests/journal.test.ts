@@ -34,7 +34,7 @@ const entry = (id: string, now: number, answer = '你好 "伙伴"\n☕️') => (
 const read = (path: string) =>
   JSON.parse(readFileSync(path, 'utf8')) as {
     version: number;
-    records: ReturnType<typeof entry>[];
+    records: { receipt: Receipt }[];
     fences: Record<string, number>;
   };
 
@@ -81,6 +81,84 @@ describe('local receipt summaries', () => {
     journal.put(entry('row-0', now));
     expect(journal.summaries()[0]?.rowId).not.toBe(oldest);
     expect(journal.recentReceipt(oldest)).toBeUndefined();
+  });
+});
+
+describe('bulk cancellation', () => {
+  const task = (i: number) => ({
+    protocol: PROTOCOL,
+    id: 'stop-' + i,
+    session: 'session-' + (i % 4),
+    expiresAt: Date.now() + 30000,
+    commands: [{ action: 'emote', name: 'happy', durationMs: 1000 }],
+  });
+  it('publishes only committed queued cancellations and waits for confirmation of the running action', async () => {
+    const file = temporary();
+    const journal = new Journal(file);
+    let acknowledge!: () => void;
+    const driver = vi.fn(
+      () =>
+        new Promise<{ outcome: 'cancelled' }>((resolve) => {
+          acknowledge = () => resolve({ outcome: 'cancelled' });
+        }),
+    );
+    const controller = new Controller({ execute: driver }, journal);
+    const saved = vi.spyOn(journal, 'cancelQueued');
+    const fences = vi.spyOn(journal, 'fence');
+    for (let i = 0; i < 32; i++) controller.submit('external', task(i));
+    const queued = controller.wait('external', 'stop-31', {
+      signal: new AbortController().signal,
+      waitMs: 1000,
+    });
+    let finished = false;
+    const stopping = controller.stopOwner('external').then((r) => {
+      finished = true;
+      return r;
+    });
+    await expect(queued).resolves.toMatchObject({ status: 'cancelled' });
+    expect(finished).toBe(false);
+    expect(controller.get('external', 'stop-0')?.status).toBe('running');
+    expect(saved).toHaveBeenCalledOnce();
+    expect(fences).toHaveBeenCalledOnce();
+    expect(read(file).records.filter((row) => row.receipt.status === 'cancelled')).toHaveLength(31);
+    acknowledge();
+    expect((await stopping).every((r) => r.status === 'cancelled')).toBe(true);
+    expect(driver).toHaveBeenCalledOnce();
+    const restored = new Journal(file);
+    for (let i = 0; i < 4; i++) expect(restored.fenced('external', 'session-' + i)).toBe(true);
+    expect(restored.list().filter((r) => r.status === 'cancelled')).toHaveLength(32);
+    await controller.close();
+  });
+
+  it('fails closed when a queued cancellation group cannot be saved', async () => {
+    const file = temporary();
+    const journal = new Journal(file);
+    const controller = new Controller(
+      {
+        execute: (_, signal) =>
+          new Promise((resolve) =>
+            signal.addEventListener('abort', () => resolve({ outcome: 'cancelled' })),
+          ),
+      },
+      journal,
+    );
+    for (let i = 0; i < 4; i++) controller.submit('external', task(i));
+    const before = readFileSync(file, 'utf8');
+    expect(read(file).records.map((row) => row.receipt.status)).toEqual([
+      'running',
+      'accepted',
+      'accepted',
+      'accepted',
+    ]);
+    mkdirSync(file + '.tmp');
+    const closing = controller.close();
+    for (let i = 1; i < 4; i++)
+      expect(controller.get('external', 'stop-' + i)?.status).toBe('unknown');
+    await closing;
+    expect(readFileSync(file, 'utf8')).toEqual(before);
+    rmSync(file + '.tmp', { recursive: true });
+    expect(new Journal(file).list().every((row) => row.status === 'unknown')).toBe(true);
+    expect(() => controller.submit('external', task(5))).toThrow('shutting down');
   });
 });
 

@@ -79,9 +79,17 @@ export class Journal {
   list(owner?: string): Receipt[] {
     return this.latest(owner).map((record) => structuredClone(record.receipt));
   }
+  /** Reserve space for pending work, even if many newer queued jobs were cancelled. */
+  private visibleRecords() {
+    const rows = [...this.records.values()].reverse();
+    if (rows.length <= 100) return rows;
+    const pending = rows.reduce((n, row) => n + Number(!terminal(row.receipt)), 0);
+    let recent = 100 - pending;
+    return rows.filter((row) => !terminal(row.receipt) || recent-- > 0).slice(0, 100);
+  }
   /** Stable identity for a row, new summary object for each change. Never expose the private owner. */
   summaries(): ReceiptSummary[] {
-    return this.latest().map((record) => {
+    return this.visibleRecords().map((record) => {
       const cached = this.summariesByRecord.get(record);
       if (cached) return cached;
       const { owner, steps, receipt } = record;
@@ -103,7 +111,7 @@ export class Journal {
   }
   /** Do not resolve an old row id against another owner, even when public ids coincide. */
   recentReceipt(rowId: number): Receipt | undefined {
-    const record = this.latest().find(
+    const record = this.visibleRecords().find(
       ({ owner, receipt }) => this.rows.get(recordKey(owner, receipt.id)) === rowId,
     );
     return record && structuredClone(record.receipt);
@@ -141,12 +149,38 @@ export class Journal {
       throw error;
     }
   }
-  fence(owner: string, session: string): void {
+  fence(owner: string, sessions: string | readonly string[]): void {
     this.prune();
-    if (this.fences.size >= 2000 && !this.fences.has(recordKey(owner, session)))
+    const keys = new Set(
+      (typeof sessions === 'string' ? [sessions] : sessions).map((session) =>
+        recordKey(owner, session),
+      ),
+    );
+    if (!keys.size) return;
+    if (this.fences.size + [...keys].filter((key) => !this.fences.has(key)).length > 2000)
       throw new ControlError('capacity', 'Cancellation fence capacity reached', 429);
-    this.fences.set(recordKey(owner, session), this.now() + 300_000);
+    const expiry = this.now() + 300_000;
+    for (const key of keys) this.fences.set(key, expiry);
     this.save();
+  }
+  /** Persist queued cancellations together. In-flight jobs still await the renderer. */
+  cancelQueued(jobs: readonly { owner: string; receipt: Receipt }[]): void {
+    if (!jobs.length) return;
+    const previous = new Map<string, RecordEntry>();
+    try {
+      for (const { owner, receipt } of jobs) {
+        const key = recordKey(owner, receipt.id);
+        const record = this.records.get(key);
+        if (record?.receipt.status !== 'accepted' || receipt.status !== 'cancelled')
+          throw new Error('Invalid queued cancellation');
+        previous.set(key, record);
+        this.records.set(key, { ...record, receipt: structuredClone(receipt) });
+      }
+      this.save();
+    } catch (error) {
+      for (const [key, record] of previous) this.records.set(key, record);
+      throw error;
+    }
   }
   fenced(owner: string, session: string): boolean {
     return (this.fences.get(recordKey(owner, session)) ?? 0) > this.now();

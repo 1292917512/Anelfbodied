@@ -239,6 +239,32 @@ describe('shared controller', () => {
     expect(() => controller.submit('one', command('next'))).toThrow('shutting down');
   });
 
+  it('stops old active work that fell outside the newest 100 receipts without touching other owners', async () => {
+    const driver = new Driver(),
+      journal = new Journal();
+    const controller = new Controller(driver, journal);
+    controller.submit('external', command('running', 'old'));
+    controller.submit('channel', command('independent', 'old'));
+    for (let i = 0; i < 105; i++) {
+      const id = 'cancelled-' + i;
+      controller.submit('external', command(id, 'done'));
+      await controller.cancel('external', { id });
+    }
+    expect(controller.list('external')).toHaveLength(100);
+    expect(controller.list('external').some((row) => row.id === 'running')).toBe(false);
+    const visible = journal.summaries();
+    expect(visible).toHaveLength(100);
+    expect(visible.some((row) => row.id === 'running')).toBe(true);
+    expect(visible.some((row) => row.id === 'independent')).toBe(true);
+    expect(await controller.stopOwner('external')).toMatchObject([
+      { id: 'running', status: 'cancelled' },
+    ]);
+    expect(journal.fenced('external', 'old')).toBe(true);
+    expect(journal.fenced('channel', 'old')).toBe(false);
+    expect(controller.get('channel', 'independent')?.status).toBe('running');
+    await controller.close();
+  });
+
   it('cancels running work even when persisting the cancellation fence fails', async () => {
     const driver = new Driver();
     const journal = new Journal();

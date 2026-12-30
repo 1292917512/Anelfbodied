@@ -249,16 +249,10 @@ async function start(): Promise<void> {
   };
   const stop = async () => {
     anelf.updateContext('stop');
-    const sessions = new Set(
-      controller
-        .list('external')
-        .filter((receipt) => ['accepted', 'running'].includes(receipt.status))
-        .map((receipt) => receipt.session),
-    );
     const pending: Promise<unknown>[] = [
       anelf.stop(),
       stopPreview(),
-      ...[...sessions].map((session) => controller.cancel('external', { session })),
+      controller.stopOwner('external'),
     ];
     const results = await Promise.allSettled(pending);
     const failure = results.find((result) => result.status === 'rejected');
