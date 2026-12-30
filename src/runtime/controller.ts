@@ -58,7 +58,7 @@ export class Controller extends EventEmitter implements ControlService {
           'This command ID already identifies different content',
           409,
         );
-      return structuredClone(existing.receipt);
+      return existing.receipt;
     }
     if (this.closed) throw new ControlError('closing', 'Client is shutting down', 503);
     if (command.expiresAt <= this.now() || command.expiresAt > this.now() + maxLifetimeMs)
@@ -116,8 +116,7 @@ export class Controller extends EventEmitter implements ControlService {
     return structuredClone(receipt);
   }
   get(owner: string, id: string): Receipt | undefined {
-    const receipt = this.journal.get(owner, id)?.receipt;
-    return receipt ? structuredClone(receipt) : undefined;
+    return this.journal.get(owner, id)?.receipt;
   }
   list(owner?: string): Receipt[] {
     return this.journal.list(owner);
@@ -256,7 +255,8 @@ export class Controller extends EventEmitter implements ControlService {
             job.receipt.results.push(result);
             if (result.outcome === 'completed') {
               job.receipt.completed++;
-              this.publish(job);
+              // The last result and the terminal status belong in one durable receipt.
+              if (job.receipt.completed < job.receipt.total) this.publish(job);
             } else {
               this.finish(job, result.outcome, result.detail);
               break;

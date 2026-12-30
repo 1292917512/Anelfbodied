@@ -25,6 +25,8 @@ const fileSchema = z.object({
   records: z.array(recordSchema).max(2000),
   fences: z.record(z.string(), z.number()),
 });
+const header = Buffer.from('{"version":1,"records":[');
+const byteLimit = 8_000_000;
 type RecordEntry = z.infer<typeof recordSchema>;
 export const recordKey = (owner: string, id: string): string => `${owner}/${id}`;
 
@@ -32,6 +34,7 @@ export const recordKey = (owner: string, id: string): string => `${owner}/${id}`
 export class Journal {
   private readonly records = new Map<string, RecordEntry>();
   private readonly fences = new Map<string, number>();
+  private readonly encoded = new WeakMap<RecordEntry, Buffer>();
   constructor(
     private readonly file?: string,
     private readonly now = Date.now,
@@ -39,25 +42,29 @@ export class Journal {
   ) {
     if (file && existsSync(file)) {
       const content = readFileSync(file, 'utf8');
-      if (Buffer.byteLength(content) > 8_000_000)
+      if (Buffer.byteLength(content) > byteLimit)
         throw new Error('Receipt journal exceeds size limit');
       const data = fileSchema.parse(JSON.parse(content));
+      let interrupted = false;
       for (const record of data.records) {
-        if (!terminal(record.receipt))
+        if (!terminal(record.receipt)) {
+          interrupted = true;
           record.receipt = {
             ...record.receipt,
             status: 'unknown',
             updatedAt: now(),
             detail: 'Client restarted before execution was confirmed',
           };
+        }
         this.records.set(recordKey(record.owner, record.receipt.id), record);
       }
       for (const [key, expiry] of Object.entries(data.fences)) this.fences.set(key, expiry);
-      this.save();
+      if (this.prune() || interrupted) this.save();
     }
   }
   get(owner: string, id: string): RecordEntry | undefined {
-    return this.records.get(recordKey(owner, id));
+    const record = this.records.get(recordKey(owner, id));
+    return record && structuredClone(record);
   }
   private latest(owner?: string) {
     return [...this.records.values()]
@@ -82,8 +89,9 @@ export class Journal {
     }));
   }
   markUncertain(owner: string, receipt: Receipt): void {
-    const record = this.records.get(recordKey(owner, receipt.id));
-    if (record) record.receipt = structuredClone(receipt);
+    const key = recordKey(owner, receipt.id);
+    const record = this.records.get(key);
+    if (record) this.records.set(key, { ...record, receipt: structuredClone(receipt) });
   }
   put(record: RecordEntry): void {
     this.prune();
@@ -96,6 +104,15 @@ export class Journal {
       );
     const previous = this.records.get(key);
     this.records.set(key, structuredClone(record));
+    // Acceptance is flushed before dispatch. With no result yet, either state
+    // recovers as unknown after interruption. Live queries still see running.
+    if (
+      previous?.receipt.status === 'accepted' &&
+      previous.hash === record.hash &&
+      record.receipt.status === 'running' &&
+      !record.receipt.results.length
+    )
+      return;
     try {
       this.save();
     } catch (error) {
@@ -114,24 +131,36 @@ export class Journal {
   fenced(owner: string, session: string): boolean {
     return (this.fences.get(recordKey(owner, session)) ?? 0) > this.now();
   }
-  private prune(): void {
+  private prune(): boolean {
+    const now = this.now();
+    const before = this.records.size + this.fences.size;
     for (const [key, value] of this.records)
-      if (terminal(value.receipt) && value.expiresAt < this.now() - 86400_000)
-        this.records.delete(key);
-    for (const [key, expiry] of this.fences) if (expiry <= this.now()) this.fences.delete(key);
+      if (value.expiresAt < now - 86_400_000 && terminal(value.receipt)) this.records.delete(key);
+    for (const [key, expiry] of this.fences) if (expiry <= now) this.fences.delete(key);
+    return before !== this.records.size + this.fences.size;
   }
   private save(): void {
-    this.prune();
     if (!this.file) return;
-    const text = JSON.stringify({
-      version: 1,
-      records: [...this.records.values()],
-      fences: Object.fromEntries(this.fences),
-    });
-    if (Buffer.byteLength(text) > 8_000_000)
-      throw new ControlError('capacity', 'Receipt storage is full', 429);
+    // Records are replaced on change. Reuse the exact UTF-8 bytes of unchanged
+    // rows while keeping a single, atomically replaced, backwards-readable file.
+    const parts: Buffer[] = [header];
+    let bytes = header.length;
+    for (const record of this.records.values()) {
+      let row = this.encoded.get(record);
+      if (!row) {
+        row = Buffer.from(',' + JSON.stringify(record));
+        this.encoded.set(record, row);
+      }
+      const part = parts.length === 1 ? row.subarray(1) : row;
+      parts.push(part);
+      bytes += part.length;
+    }
+    const tail = Buffer.from('],"fences":' + JSON.stringify(Object.fromEntries(this.fences)) + '}');
+    parts.push(tail);
+    bytes += tail.length;
+    if (bytes > byteLimit) throw new ControlError('capacity', 'Receipt storage is full', 429);
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.tmp`, text, { mode: 0o600, flush: true });
+    writeFileSync(`${this.file}.tmp`, Buffer.concat(parts, bytes), { mode: 0o600, flush: true });
     renameSync(`${this.file}.tmp`, this.file);
   }
 }
