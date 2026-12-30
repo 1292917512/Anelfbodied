@@ -74,6 +74,56 @@ describe('model pointer boundary', () => {
     expect(vi.getTimerCount()).toBe(0);
     window.emit('closed');
   });
+  it('reuses the desktop origin until the window moves, resizes or returns from hiding', () => {
+    vi.useFakeTimers();
+    const window = Object.assign(new EventEmitter(), {
+      webContents: new EventEmitter(),
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getBounds: vi.fn(() => ({ x: 0, y: 0 })),
+      setIgnoreMouseEvents: vi.fn(),
+    });
+    Object.assign(cursor, { x: 30, y: 40 });
+    const boundary = new PointerBoundary(window as unknown as BrowserWindow);
+    boundary.setRegions([region]);
+    vi.advanceTimersByTime(160);
+    boundary.setRegions([region]);
+    expect(window.getBounds).toHaveBeenCalledTimes(1);
+    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+    window.getBounds.mockReturnValue({ x: -1000, y: 200 });
+    window.emit('move');
+    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+    window.getBounds.mockReturnValue({ x: 0, y: 0 });
+    window.emit('resize');
+    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+    window.emit('hide');
+    window.emit('show');
+    expect(window.getBounds).toHaveBeenCalledTimes(4);
+    boundary.capture(true);
+    Object.assign(cursor, { x: 500, y: 400 });
+    vi.advanceTimersByTime(1960);
+    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true });
+    vi.advanceTimersByTime(40);
+    expect(window.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true });
+    window.emit('closed');
+  });
+
+  it('coalesces only subpixel transforms that keep every corner within tolerance', () => {
+    const shifted = {
+      ...region,
+      origin: { x: 10.1, y: 19.9 },
+      horizontal: { x: 100.05, y: -0.05 },
+    };
+    expect(sameHitRegions([region], [shifted])).toBe(false);
+    expect(sameHitRegions([region], [shifted], 0.2)).toBe(true);
+    expect(sameHitRegions([region], [{ ...shifted, vertical: { x: 0.1, y: 80 } }], 0.2)).toBe(
+      false,
+    );
+    const changed = structuredClone(mask);
+    changed.bits[0]! ^= 1;
+    expect(sameHitRegions([region], [{ ...shifted, mask: changed }], 0.2)).toBe(false);
+  });
+
   it('skips identical payloads but publishes pixel, transform and control changes', () => {
     const copy = { ...region, mask: { ...mask, bits: mask.bits.slice() } };
     expect(sameHitRegions([region], [copy])).toBe(true);

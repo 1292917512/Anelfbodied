@@ -11,16 +11,24 @@ export class PointerBoundary {
   private regions: HitRegion[] = [];
   private captureUntil = 0;
   private ignored = true;
+  private origin?: { x: number; y: number };
   private timer?: ReturnType<typeof setInterval>;
   constructor(private readonly window: BrowserWindow) {
     window.once('closed', () => this.stopPolling());
-    window.on('show', () => this.update());
+    const reposition = () => {
+      this.origin = undefined;
+      this.update();
+    };
+    window.on('show', reposition);
+    window.on('move', reposition);
+    window.on('resize', reposition);
     window.on('hide', () => {
       this.captureUntil = 0;
       this.stopPolling();
     });
     window.on('blur', () => {
       this.captureUntil = 0;
+      this.update();
     });
     const reset = () => {
       this.regions = [];
@@ -48,18 +56,22 @@ export class PointerBoundary {
       return;
     }
     const captured = this.captureUntil > Date.now();
-    if (this.regions.length || captured)
-      this.timer ??= setInterval(() => this.update(), 40).unref();
-    else this.stopPolling();
-    const cursor = screen.getCursorScreenPoint(),
-      bounds = this.window.getBounds();
-    const x = cursor.x - bounds.x,
-      y = cursor.y - bounds.y;
-    const hovered = this.regions.some((region) => regionContains(region, x, y));
-    const ignored = !hovered && !captured;
+    // Geometry updates already sample the cursor. A timer is the fallback between frames.
+    if (this.regions.length || captured) {
+      if (this.timer) this.timer.refresh();
+      else this.timer = setInterval(() => this.update(), 40).unref();
+    } else this.stopPolling();
+    const ignored = !captured && (!this.regions.length || !this.hovered());
     if (ignored !== this.ignored) {
       this.ignored = ignored;
       this.window.setIgnoreMouseEvents(ignored, { forward: true });
     }
+  }
+  private hovered(): boolean {
+    const origin = (this.origin ??= this.window.getBounds());
+    const cursor = screen.getCursorScreenPoint();
+    return this.regions.some((region) =>
+      regionContains(region, cursor.x - origin.x, cursor.y - origin.y),
+    );
   }
 }

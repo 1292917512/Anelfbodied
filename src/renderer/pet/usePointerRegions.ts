@@ -77,7 +77,13 @@ export function usePointerRegions(hitMask: () => HitMask | undefined, visible: b
           ...(reuse ? [model] : modelRegions(root, mask)),
           ...rectangles(root, '.pet-bubble, .pet-wheel'),
         ];
-        if (!previous || !sameHitRegions(previous, regions)) {
+        // Coalesce subpixel breathing motion against the last *published* transform.
+        // Keep exact updates for movement, dragging, controls and reduced motion.
+        const tolerance =
+          !reduced.matches && now - changedAt >= 200 && regions.length === 1
+            ? 0.25 / window.devicePixelRatio
+            : 0;
+        if (!previous || !sameHitRegions(previous, regions, tolerance)) {
           window.embodied.hitRegions(pointerUpdates(previous, regions));
           previous = regions;
         }

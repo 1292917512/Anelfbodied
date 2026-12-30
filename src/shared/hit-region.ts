@@ -51,7 +51,7 @@ export function applyPointerUpdates(previous: HitRegion[], updates: PointerUpdat
 }
 
 /** Compares geometry and opacity samples before publishing pointer regions. */
-export function sameHitRegions(previous: HitRegion[], next: HitRegion[]): boolean {
+export function sameHitRegions(previous: HitRegion[], next: HitRegion[], tolerance = 0): boolean {
   if (previous.length !== next.length) return false;
   return previous.every((region, index) => {
     const other = next[index]!;
@@ -64,8 +64,21 @@ export function sameHitRegions(previous: HitRegion[], next: HitRegion[]): boolea
         region.radius === other.radius
       );
     if (region.kind !== 'model' || other.kind !== 'model') return false;
-    for (const point of ['origin', 'horizontal', 'vertical'] as const)
-      if (region[point].x !== other[point].x || region[point].y !== other[point].y) return false;
+    // Bound displacement at all four corners, including combined translation, rotation and scale.
+    for (const axis of ['x', 'y'] as const) {
+      const origin = region.origin[axis] - other.origin[axis];
+      const h = region.horizontal[axis] - other.horizontal[axis];
+      const v = region.vertical[axis] - other.vertical[axis];
+      if (
+        Math.max(
+          Math.abs(origin),
+          Math.abs(origin + h),
+          Math.abs(origin + v),
+          Math.abs(origin + h + v),
+        ) > tolerance
+      )
+        return false;
+    }
     return sameMask(region.mask, other.mask);
   });
 }
