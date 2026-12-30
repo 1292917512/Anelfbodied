@@ -166,6 +166,54 @@ describe('read-only model libraries', () => {
     expect((await library.browse()).roots).toEqual([]);
   });
 
+  it('keeps roots and results consistent when panel and MCP changes wait behind the same scan', async () => {
+    const f = fixture();
+    const file = join(f.root, 'model-library.json');
+    const root = (name: string) => ({ provider: 'live2d', path: join(f.root, name) });
+    const old = root('old'),
+      first = root('next'),
+      second = root('second');
+    const library = new ModelLibrary(file, [
+      {
+        ...live2dLibrary,
+        async scan(path) {
+          return [
+            {
+              id: path,
+              name: path,
+              format: 'test',
+              reference: { provider: 'live2d', path, entry: '' },
+            },
+          ];
+        },
+        async discover() {
+          return [second.path];
+        },
+      },
+    ]);
+    await library.add(old);
+    const scan = library.refresh();
+    const adding = library.add(first);
+    const removing = library.remove(old);
+    const [, added, removed] = await Promise.all([scan, adding, removing]);
+    expect(added.roots).toEqual([old, first]);
+    expect(removed.roots).toEqual([first]);
+    expect(removed.models.map((model) => model.id)).toEqual([first.path]);
+    expect(() => library.reference(old.path)).toThrow();
+    const [, discovered] = await Promise.all([library.refresh(), library.refresh(true)]);
+    expect(discovered.roots).toEqual([first, second]);
+    expect(discovered.models.map((model) => model.id)).toEqual([first.path, second.path]);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(discovered.roots);
+    const abort = new AbortController();
+    const current = library.refresh();
+    const cancelled = library.remove(first, abort.signal);
+    const subsequent = library.add(old);
+    abort.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    await current;
+    expect((await subsequent).roots).toEqual([first, second, old]);
+  });
+
   it('leaves damaged sources in place until the user chooses a new source', async () => {
     const f = fixture(),
       file = join(f.root, 'library.json');

@@ -8,12 +8,14 @@ const rootSchema = z
   .object({ provider: z.string().max(40), path: z.string().min(1).max(1024) })
   .strict();
 
+type ScanKind = 'refresh' | 'discover' | 'edit';
+
 /** Persists source locations and merges provider catalogs without owning model resources. */
 export class ModelLibrary {
   private roots: ModelLibrarySnapshot['roots'] = [];
   private state: ModelLibrarySnapshot;
   private freshUntil = 0;
-  private pending?: Promise<ModelLibrarySnapshot>;
+  private pending?: { kind: ScanKind; result: Promise<ModelLibrarySnapshot> };
   constructor(
     private readonly file: string,
     private readonly providers: readonly ModelSourceProvider[],
@@ -43,35 +45,39 @@ export class ModelLibrary {
   }
   /** Share scans across panel remounts, including scans which found no models. */
   async browse(): Promise<ModelLibrarySnapshot> {
-    if (this.pending) return this.pending;
+    if (this.pending) return this.pending.result;
     if (performance.now() < this.freshUntil || (!this.state.configured && this.state.issues.length))
       return this.snapshot();
     return this.refresh(!this.state.configured);
   }
-  async add(input: unknown): Promise<ModelLibrarySnapshot> {
-    if (this.pending) await this.pending;
-    const root = rootSchema.parse(input);
-    if (!this.providers.some((item) => item.id === root.provider))
-      throw new Error('模型来源未注册');
-    root.path = resolve(root.path);
-    if (
-      !this.roots.some(
-        (item) =>
-          item.provider === root.provider && item.path.toLowerCase() === root.path.toLowerCase(),
-      )
-    ) {
-      if (this.roots.length >= 32) throw new Error('最多添加 32 个模型库目录');
-      this.save([...this.roots, root]);
-    }
-    return this.refresh();
+  add(input: unknown, signal?: AbortSignal): Promise<ModelLibrarySnapshot> {
+    return this.enqueue('edit', () => {
+      signal?.throwIfAborted();
+      const root = rootSchema.parse(input);
+      if (!this.providers.some((item) => item.id === root.provider))
+        throw new Error('模型来源未注册');
+      root.path = resolve(root.path);
+      if (
+        !this.roots.some(
+          (item) =>
+            item.provider === root.provider && item.path.toLowerCase() === root.path.toLowerCase(),
+        )
+      ) {
+        if (this.roots.length >= 32) throw new Error('最多添加 32 个模型库目录');
+        this.save([...this.roots, root]);
+      }
+      return this.scan(false);
+    });
   }
-  async remove(input: unknown): Promise<ModelLibrarySnapshot> {
-    if (this.pending) await this.pending;
-    const root = rootSchema.parse(input);
-    this.save(
-      this.roots.filter((item) => item.provider !== root.provider || item.path !== root.path),
-    );
-    return this.refresh();
+  remove(input: unknown, signal?: AbortSignal): Promise<ModelLibrarySnapshot> {
+    return this.enqueue('edit', () => {
+      signal?.throwIfAborted();
+      const root = rootSchema.parse(input);
+      this.save(
+        this.roots.filter((item) => item.provider !== root.provider || item.path !== root.path),
+      );
+      return this.scan(false);
+    });
   }
   reference(id: string): ModelReference {
     const model = this.state.models.find((item) => item.id === id);
@@ -79,11 +85,17 @@ export class ModelLibrary {
     return model.reference;
   }
   refresh(discover = false): Promise<ModelLibrarySnapshot> {
-    if (this.pending) return this.pending;
-    this.pending = this.scan(discover).finally(() => {
-      this.pending = undefined;
+    if (this.pending && (!discover || this.pending.kind === 'discover')) return this.pending.result;
+    return this.enqueue(discover ? 'discover' : 'refresh', () => this.scan(discover));
+  }
+  /** A scan may be shared. Each source edit and the scan of its new roots run together, in order. */
+  private enqueue(kind: ScanKind, run: () => Promise<ModelLibrarySnapshot>) {
+    const previous = this.pending?.result ?? Promise.resolve();
+    const result = previous.then(run, run).finally(() => {
+      if (this.pending?.result === result) this.pending = undefined;
     });
-    return this.pending;
+    this.pending = { kind, result };
+    return result;
   }
   private save(roots: ModelLibrarySnapshot['roots']) {
     replaceFile(this.file, JSON.stringify(roots, null, 2));

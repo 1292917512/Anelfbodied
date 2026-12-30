@@ -135,7 +135,7 @@ export function registerAppearance(
     if (request.action === 'discover' || request.action === 'refresh')
       return library.refresh(request.action === 'discover');
     if (request.action === 'remove')
-      return library.remove({ provider: request.provider, path: request.path });
+      return library.remove({ provider: request.provider, path: request.path }, signal);
     if (request.action === 'use') {
       select(skins.link(library.reference(z.string().parse(request.id))));
       return library.snapshot();
@@ -153,7 +153,9 @@ export function registerAppearance(
       signal,
     );
     if (!picked && signal) throw new Error('用户已取消选择');
-    return picked ? library.add({ provider: provider.id, path: picked }) : library.snapshot();
+    return picked
+      ? library.add({ provider: provider.id, path: picked }, signal)
+      : library.snapshot();
   };
   handle('app:model-library', (input) => modelLibrary(libraryRequestSchema.parse(input)));
   return { stopPreview, importSkin, removeSkin, modelLibrary };

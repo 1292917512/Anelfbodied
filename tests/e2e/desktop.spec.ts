@@ -1483,8 +1483,13 @@ test('updates only active views and resynchronizes receipts after hiding and rel
   await expect(token).toHaveAttribute('type', 'text');
   await panel.keyboard.press('Escape');
   await expect(token).toHaveCount(0);
+  // An explicit settings route opens the conversation. Only the access route mounts the credential UI.
   await pet.evaluate(() => window.embodied.showPanel('settings'));
+  await expect(panel.getByLabel('频道地址')).toBeVisible();
+  await expect(token).toHaveCount(0);
+  await pet.evaluate(() => window.embodied.showPanel('mcp'));
   await panel.locator('.mcp-details summary').click();
+  await expect(token).toHaveAttribute('type', 'password');
   await expect(token).toHaveValue('');
 });
 
