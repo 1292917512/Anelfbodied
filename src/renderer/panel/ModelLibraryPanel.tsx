@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelLibrarySnapshot } from '../../model/source';
 import type { ModelLibraryRequest } from '../../contracts/client';
 import { Icon } from '../components/Icon';
@@ -15,6 +15,27 @@ export function ModelLibraryPanel({ activeSkin }: { activeSkin?: string }) {
   const [provider, setProvider] = useState('');
   const [limit, setLimit] = useState(pageSize);
   const list = useRef<HTMLDivElement>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => window.embodied.onLibraryChange(() => setRevision((r) => r + 1)), []);
+  const loaded = !!catalog;
+  useEffect(() => {
+    if (!revision || !loaded || busy) return;
+    let current = true;
+    void window.embodied
+      .modelLibrary({ action: 'list' })
+      .then((state) => {
+        if (current) setCatalog(state);
+      })
+      .catch(() => {
+        if (current) setError({ text: '模型库已更改，请刷新列表' });
+      })
+      .finally(() => {
+        if (current) setRevision(0);
+      });
+    return () => {
+      current = false;
+    };
+  }, [revision, loaded, busy]);
   const resetPage = () => {
     setLimit(pageSize);
     if (list.current) list.current.scrollTop = 0;

@@ -7,7 +7,6 @@ import {
   safeStorage,
   dialog,
   protocol,
-  shell,
   clipboard,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -28,7 +27,7 @@ import { Settings } from '../integrations/anelf/settings';
 import { createRendererDriver, PanelQuestions } from './renderer-driver';
 import { connectViews } from './view-state';
 import { SoundPreferences } from './sound';
-import { volumeSchema } from '../contracts/desktop';
+import { panelViewSchema, volumeSchema } from '../contracts/desktop';
 import { DesktopSettings } from '../application/desktop-settings';
 import { messageComposer } from './message-composer';
 import { diagnostics } from './diagnostics';
@@ -37,7 +36,8 @@ import { skinLoaders } from '../composition/skin-loaders';
 import { SkinCatalog } from '../skins/catalog';
 import { ModelLibrary } from '../skins/library';
 import { modelSources } from '../composition/model-sources';
-import { registerAppearance } from './appearance';
+import { registerDesktopOperations } from './desktop-operations';
+import { desktopMcp } from '../integrations/desktop/mcp';
 import { appearanceSchema } from '../model/schema';
 import { PointerBoundary } from './pointer-boundary';
 import { PetDrag } from './pet-drag';
@@ -227,8 +227,48 @@ async function start(): Promise<void> {
     else if (change.catalog || change.scale !== undefined) views.publishAppearance();
     if (change.sound) views.publishSound();
   });
+  const ensurePanel = (event: IpcMainInvokeEvent) => {
+    if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame)
+      throw new Error('Untrusted renderer');
+  };
+  const handle = (name: string, action: (input: unknown) => unknown, allowPet = false) =>
+    ipcMain.handle(name, (event, input: unknown) => {
+      if (quitting) throw new Error('Client is shutting down');
+      if (!(
+        allowPet &&
+        event.sender === petContents &&
+        event.senderFrame === petContents.mainFrame
+      ))
+        ensurePanel(event);
+      return action(input);
+    });
+  const shutdown = new AbortController();
+  const { operations, stopActions } = registerDesktopOperations(handle, {
+    desktop,
+    shutdown: shutdown.signal,
+    updater,
+    locations: {
+      data: storage.data,
+      skins: storage.skins,
+      'skin-guide': join(installation, 'docs/skins.md'),
+    },
+    install(file) {
+      pendingInstaller = file;
+      setImmediate(() => app.quit());
+    },
+    panel,
+    skins,
+    behaviors,
+    preferences,
+    library,
+    sources: modelSources,
+    control: controller,
+    dismissReply: () => anelf.dismissReply(),
+    activate: activateModel,
+  });
+  const extensions = [desktopMcp(operations), anelfMcp(connection)];
   const { local, fallback } = await bindControl(process.env.EMBODIED_PORT, (port) =>
-    startServer(controller, apiToken, port, [anelfMcp(connection)]),
+    startServer(controller, apiToken, port, extensions),
   );
   const notice = controlNotice(replaced, fallback);
   if (notice) log('control-recovery', notice);
@@ -254,32 +294,13 @@ async function start(): Promise<void> {
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
     quitting: () => quitting,
   });
-  const ensurePanel = (event: IpcMainInvokeEvent) => {
-    if (event.sender !== panelContents || event.senderFrame !== panelContents.mainFrame)
-      throw new Error('Untrusted renderer');
-  };
   const stop = async () => {
     anelf.updateContext('stop');
-    const pending: Promise<unknown>[] = [
-      anelf.stop(),
-      stopPreview(),
-      controller.stopOwner('external'),
-    ];
+    const pending: Promise<unknown>[] = [anelf.stop(), stopActions()];
     const results = await Promise.allSettled(pending);
     const failure = results.find((result) => result.status === 'rejected');
     if (failure?.status === 'rejected') throw failure.reason;
   };
-  const handle = (name: string, action: (input: unknown) => unknown, allowPet = false) =>
-    ipcMain.handle(name, (event, input: unknown) => {
-      if (quitting) throw new Error('Client is shutting down');
-      if (!(
-        allowPet &&
-        event.sender === petContents &&
-        event.senderFrame === petContents.mainFrame
-      ))
-        ensurePanel(event);
-      return action(input);
-    });
   handle('app:snapshot', views.snapshot);
   handle('app:preferences', (input) => preferences.configure(input));
   handle('app:configure', (input) => connection.configure(input));
@@ -299,7 +320,7 @@ async function start(): Promise<void> {
   };
   handle('app:retry-context', (input) => {
     checkTarget(z.uuid().parse(input));
-    return anelf.retryContext();
+    return connection.control('retry_context').then(() => {});
   });
   handle('app:copy-message', (input) => {
     const { id, expectedRevision, codePart } = z
@@ -411,37 +432,6 @@ async function start(): Promise<void> {
   });
   handle('app:stop', stop, true);
   handle('pet:snapshot', () => ({ ...views.companion(), placement: desktop.placement() }), true);
-  const stopPreview = registerAppearance(handle, {
-    panel,
-    skins,
-    behaviors,
-    preferences,
-    library,
-    sources: modelSources,
-    control: controller,
-    dismissReply: () => anelf.dismissReply(),
-    activate: activateModel,
-  });
-  handle('app:open-location', async (input) => {
-    const location = z.enum(['data', 'skins', 'skin-guide']).parse(input);
-    const paths = {
-      data: storage.data,
-      skins: storage.skins,
-      'skin-guide': join(installation, 'docs/skins.md'),
-    };
-    const error = await shell.openPath(paths[location]);
-    if (error) throw new Error(error);
-  });
-  handle('app:update', async (input) => {
-    const action = z.enum(['check', 'download', 'cancel', 'install']).parse(input);
-    if (action === 'check') await updater.check();
-    else if (action === 'download') await updater.download();
-    else if (action === 'cancel') updater.cancel();
-    else {
-      pendingInstaller = await updater.installer();
-      setImmediate(() => app.quit());
-    }
-  });
   desktop.scale(skins.current().scale);
   const listen = (name: string, action: (event: IpcMainEvent, ...args: unknown[]) => void) =>
     ipcMain.on(name, (event, ...args: unknown[]) => {
@@ -491,7 +481,7 @@ async function start(): Promise<void> {
   );
   preview('app:preview-volume', volumeSchema, views.previewVolume);
   listen('app:show', (event, input: unknown, target) => {
-    const view = z.enum(['history', 'settings', 'receipts', 'appearance']).safeParse(input);
+    const view = panelViewSchema.safeParse(input);
     if (!view.success || (event.sender !== petContents && event.sender !== panelContents)) return;
     const replyId =
       view.data === 'history' && typeof target === 'string' ? anelf.replyTarget(target) : undefined;
@@ -590,6 +580,7 @@ async function start(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    shutdown.abort();
     views.close();
     void (async () => {
       try {

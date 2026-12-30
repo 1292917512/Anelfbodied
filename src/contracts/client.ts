@@ -15,15 +15,14 @@ import type { ModelLibrarySnapshot } from '../model/source';
 import type { PetPlacement, Size } from '../shared/geometry';
 import type { PetDragRequest } from './pointer';
 import type { BehaviorSettings, BindingPatch } from '../behavior/settings';
-import type { SoundSettings } from './desktop';
-export type { SoundSettings } from './desktop';
-
-export interface ModelLibraryRequest {
-  action: 'list' | 'browse' | 'refresh' | 'discover' | 'add-folder' | 'add-file' | 'remove' | 'use';
-  provider?: string;
-  path?: string;
-  id?: string;
-}
+import type {
+  SoundSettings,
+  PanelView,
+  ModelLibraryRequest,
+  UpdateAction,
+  Location,
+} from './desktop';
+export type { SoundSettings, PanelView, ModelLibraryRequest } from './desktop';
 
 export type PanelReceipt = ReceiptSummary;
 export interface PendingQuestion {
@@ -66,7 +65,6 @@ export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & {
   connection?: ConnectionUpdate;
   receiptUpdates?: { order?: number[]; rows: PanelReceipt[] };
 };
-export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
 export interface ComposerEdit {
   conversationKey: string;
   editId: string;
@@ -130,8 +128,9 @@ export interface DesktopBridge {
   stopPreview(): Promise<void>;
   reloadModel(): Promise<void>;
   removeSkin(id: string): Promise<void>;
-  openLocation(location: 'data' | 'skins' | 'skin-guide'): Promise<void>;
-  update(action: 'check' | 'download' | 'cancel' | 'install'): Promise<void>;
+  openLocation(location: Location): Promise<void>;
+  update(action: UpdateAction): Promise<void>;
+  onLibraryChange(callback: () => void): () => void;
   position(point: PetPlacement): void;
   capturePet(enabled: boolean): void;
   dragPet(request: PetDragRequest | null): void;

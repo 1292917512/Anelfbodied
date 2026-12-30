@@ -21,7 +21,7 @@ export const configureConnectionSchema = z
   })
   .strict();
 export type ConfigureConnection = z.input<typeof configureConnectionSchema>;
-export const connectionActionSchema = z.enum(['connect', 'disconnect', 'stop']);
+export const connectionActionSchema = z.enum(['connect', 'disconnect', 'stop', 'retry_context']);
 export type ConnectionAction = z.infer<typeof connectionActionSchema>;
 export interface AccessReport {
   skillName: string;

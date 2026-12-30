@@ -24,6 +24,7 @@ interface Channel {
   connect(config: ConnectionConfig, signal?: AbortSignal): Promise<void>;
   disconnect(): Promise<void>;
   stop(signal?: AbortSignal): Promise<void>;
+  retryContext(): Promise<void>;
   on(event: 'state', listener: () => void): unknown;
   off(event: 'state', listener: () => void): unknown;
 }
@@ -124,6 +125,20 @@ export class ConnectionService extends EventEmitter implements ConnectionControl
   async control(action: ConnectionAction, signal?: AbortSignal): Promise<ConnectionOverview> {
     if (this.closed) throw new Error('客户端正在退出');
     signal?.throwIfAborted();
+    if (action === 'retry_context') {
+      if (
+        this.updating ||
+        !this.settings.view().shareContext ||
+        this.channel.snapshot().status !== 'online'
+      )
+        throw new Error('请先连接已启用状态同步的频道');
+      const target = this.revision;
+      await this.channel.retryContext();
+      signal?.throwIfAborted();
+      if (this.updating || this.revision !== target || this.channel.snapshot().status !== 'online')
+        throw new Error('连接已变化，请重新检查');
+      return this.snapshot();
+    }
     if (action === 'disconnect' && this.active) {
       this.active.abort(this.disconnectReason);
       await this.finished;

@@ -64,7 +64,11 @@ export function createMcp(
         'For a long sequence or question, set waitMs:0 and follow the same id with pet_state({id,waitMs:15000}). ' +
         'Read receipts to confirm completion; ask answers are in the corresponding results entry. ' +
         'After an interrupted call, query pet_state with the original id before deciding what to do. Never blindly replay uncertain work. ' +
-        'Use pet_cancel for your own batch or task session; do not undo user takeover by automatically moving the pet back.',
+        'Use pet_cancel for your own batch or task session. Respect user takeover. ' +
+        extensions
+          .map((extension) => extension.instructions)
+          .filter(Boolean)
+          .join(' '),
     },
   );
   server.registerTool(

@@ -78,6 +78,13 @@ const bridge: DesktopBridge = {
     }),
   importSkin: () => ipcRenderer.invoke('app:import-skin'),
   modelLibrary: (request) => ipcRenderer.invoke('app:model-library', request),
+  onLibraryChange: (callback) => {
+    const change = () => callback();
+    ipcRenderer.on('app:library-change', change);
+    return () => {
+      ipcRenderer.removeListener('app:library-change', change);
+    };
+  },
   previewAction: (name, revision) => ipcRenderer.invoke('app:preview-action', { name, revision }),
   stopPreview: () => ipcRenderer.invoke('app:stop-preview'),
   reloadModel: () => ipcRenderer.invoke('app:reload-model'),

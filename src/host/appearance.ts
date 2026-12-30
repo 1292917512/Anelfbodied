@@ -1,6 +1,7 @@
 import { dialog, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { libraryRequestSchema, type ModelLibraryRequest } from '../contracts/desktop';
 import type { SkinCatalog } from '../skins/catalog';
 import type { ModelLibrary } from '../skins/library';
 import type { ModelSourceProvider } from '../model/source';
@@ -23,18 +24,41 @@ export function registerAppearance(
     dismissReply(): Promise<void>;
     activate(): void;
   },
-): () => Promise<void> {
+) {
   const { panel, skins, library, sources, control, activate, preferences } = context;
   const select = (skinId: string) => {
     skins.select({ skinId, scale: skins.current().scale });
     preferences.catalogChanged(true);
   };
+  let choosing = false;
+  const choose = async (options: Electron.OpenDialogOptions, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    if (choosing) throw new Error('请先完成当前选择');
+    choosing = true;
+    try {
+      const picked = await dialog.showOpenDialog(panel, options);
+      signal?.throwIfAborted();
+      return picked.canceled ? undefined : picked.filePaths[0];
+    } finally {
+      choosing = false;
+    }
+  };
+  const importSkin = async (signal?: AbortSignal) => {
+    const revision = preferences.revision;
+    const picked = await choose(
+      {
+        title: signal ? 'Agent 请求导入形象，请选择文件夹' : '选择皮肤或原生 Live2D 文件夹',
+        properties: ['openDirectory'],
+      },
+      signal,
+    );
+    if (!picked) return false;
+    preferences.check(revision);
+    select(skins.import(picked));
+    return true;
+  };
   handle('app:import-skin', async () => {
-    const picked = await dialog.showOpenDialog(panel, {
-      title: '选择皮肤或原生 Live2D 文件夹',
-      properties: ['openDirectory'],
-    });
-    if (!picked.canceled && picked.filePaths[0]) select(skins.import(picked.filePaths[0]));
+    await importSkin();
   });
   handle('app:reload-model', activate);
   let previewId: string | undefined;
@@ -83,32 +107,23 @@ export function registerAppearance(
       if (previewId === id) previewId = undefined;
     }
   });
-  handle('app:remove-skin', (input) => {
-    const previous = skins.current().skin.id;
+  const removeSkin = (input: unknown) => {
+    const previous = skins.selection().skinId;
     const id = z.string().parse(input);
-    skins.remove(id);
-    context.behaviors.remove(id);
-    preferences.catalogChanged(previous !== skins.selection().skinId);
-  });
-  handle('app:model-library', async (input) => {
-    const request = z
-      .object({
-        action: z.enum([
-          'list',
-          'browse',
-          'refresh',
-          'discover',
-          'add-folder',
-          'add-file',
-          'remove',
-          'use',
-        ]),
-        provider: z.string().optional(),
-        path: z.string().optional(),
-        id: z.string().optional(),
-      })
-      .strict()
-      .parse(input);
+    if (!skins.describe().some((skin) => skin.id === id && !skin.builtin))
+      throw new Error('请选择已添加的形象');
+    try {
+      skins.remove(id);
+      context.behaviors.remove(id);
+    } finally {
+      const changed = previous !== skins.selection().skinId;
+      if (changed || !skins.describe().some((skin) => skin.id === id))
+        preferences.catalogChanged(changed);
+    }
+  };
+  handle('app:remove-skin', removeSkin);
+  const modelLibrary = async (request: ModelLibraryRequest, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     if (request.action === 'list') return library.snapshot();
     if (request.action === 'browse') return library.browse();
     if (request.action === 'discover' || request.action === 'refresh')
@@ -121,16 +136,19 @@ export function registerAppearance(
     }
     const provider = sources.find((item) => item.id === request.provider);
     if (!provider) throw new Error('请选择模型来源');
-    const picked = await dialog.showOpenDialog(panel, {
-      title: `添加 ${provider.name} 模型来源`,
-      properties: [request.action === 'add-folder' ? 'openDirectory' : 'openFile'],
-      ...(request.action === 'add-file'
-        ? { filters: [{ name: provider.name, extensions: provider.extensions }] }
-        : {}),
-    });
-    return !picked.canceled && picked.filePaths[0]
-      ? library.add({ provider: provider.id, path: picked.filePaths[0] })
-      : library.snapshot();
-  });
-  return stopPreview;
+    const picked = await choose(
+      {
+        title: `${signal ? 'Agent 请求' : ''}添加 ${provider.name} 模型来源`,
+        properties: [request.action === 'add-folder' ? 'openDirectory' : 'openFile'],
+        ...(request.action === 'add-file'
+          ? { filters: [{ name: provider.name, extensions: provider.extensions }] }
+          : {}),
+      },
+      signal,
+    );
+    if (!picked && signal) throw new Error('用户已取消选择');
+    return picked ? library.add({ provider: provider.id, path: picked }) : library.snapshot();
+  };
+  handle('app:model-library', (input) => modelLibrary(libraryRequestSchema.parse(input)));
+  return { stopPreview, importSkin, removeSkin, modelLibrary };
 }

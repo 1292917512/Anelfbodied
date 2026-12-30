@@ -14,6 +14,10 @@ class Channel extends EventEmitter {
   busy = false;
   connections = 0;
   resets = 0;
+  retries = 0;
+  async retryContext() {
+    this.retries++;
+  }
   clearConversation() {
     this.resets++;
   }
@@ -63,6 +67,16 @@ function fixture(initial?: string) {
   return { service, settings, channel, file };
 }
 describe('shared connection management', () => {
+  it('only retries context for the opted-in live conversation', async () => {
+    const { service, channel } = fixture();
+    await service.configure({ baseUrl: 'https://example.test' });
+    await expect(service.control('retry_context')).rejects.toThrow('状态同步');
+    await service.configure({ shareContext: true });
+    await service.control('retry_context');
+    await service.control('disconnect');
+    await expect(service.control('retry_context')).rejects.toThrow('状态同步');
+    expect(channel.retries).toBe(1);
+  });
   it('persists an MCP-only startup choice separately from the live channel', async () => {
     const { service, channel, file } = fixture();
     await service.configure({

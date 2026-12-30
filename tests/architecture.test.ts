@@ -30,11 +30,23 @@ describe('dependency boundaries', () => {
           : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
             ? node.arguments[0]
             : undefined;
+        if (
+          specifier &&
+          ts.isStringLiteral(specifier) &&
+          name.startsWith('application/') &&
+          /^(electron|react|express|@modelcontextprotocol)(\/|$)/.test(specifier.text)
+        )
+          violations.push(`${name} → ${specifier.text}`);
         if (specifier && ts.isStringLiteral(specifier) && specifier.text.startsWith('.')) {
           const target = relative(root, resolve(file, '..', specifier.text)).replaceAll('\\', '/');
           if (
+            name.startsWith('application/') &&
+            /^(host|composition|renderer|integrations|transports)\//.test(target)
+          )
+            violations.push(`${name} → ${target}`);
+          if (
             /^(model|runtime|protocol|behavior)\//.test(name) &&
-            /^(components|behaviors|composition|renderer|host|transports|integrations|contracts|skins|updates)\//.test(
+            /^(components|behaviors|composition|renderer|host|transports|integrations|contracts|skins|updates|application)\//.test(
               target,
             )
           )
@@ -51,7 +63,7 @@ describe('dependency boundaries', () => {
             violations.push(`${name} → ${target}`);
           if (
             name.startsWith('transports/') &&
-            /^(integrations|host|renderer|composition)\//.test(target)
+            /^(integrations|host|renderer|composition|application)\//.test(target)
           )
             violations.push(`${name} → ${target}`);
           if (

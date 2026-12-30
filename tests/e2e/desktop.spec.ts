@@ -4121,6 +4121,179 @@ test('connection edits reveal invalid fields and make token changes and undo una
   ).toBe('offline');
 });
 
+test('desktop MCP settings and windows work without chat and reject stale and partial writes', async () => {
+  const client = await connectMcp();
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    client.callTool({ name, arguments: args });
+  const state = async () => {
+    const result = await call('pet_desktop_state');
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result)).not.toContain(connection.token);
+    expect(JSON.stringify(result)).not.toContain('dataDirectory');
+    return result.structuredContent as unknown as {
+      settings: {
+        revision: string;
+        skinId: string;
+        volume: number;
+        muted: boolean;
+        scale: number;
+        bindings: Record<string, string>;
+        skins: { id: string }[];
+      };
+      model: { status: string; revision: string };
+      pet: { visible: boolean };
+      panel: { visible: boolean };
+    };
+  };
+  try {
+    const initial = await state();
+    expect(initial.pet.visible).toBe(true);
+    expect((await call('pet_connection_state')).structuredContent).toMatchObject({
+      connection: { status: 'offline' },
+    });
+    const control = (action: string, more: Record<string, unknown> = {}) =>
+      call('pet_desktop_control', { action, ...more });
+    expect((await control('open_panel', { view: 'appearance' })).isError).not.toBe(true);
+    const slider = panel.getByRole('slider', { name: '桌宠大小' });
+    await expect(slider).toHaveValue('100');
+    const change = (args: Record<string, unknown>) => call('pet_configure_desktop', args);
+    const changed = await change({
+      expectedRevision: initial.settings.revision,
+      scale: 1.5,
+      volume: 36,
+      muted: true,
+      bindings: { touch: '' },
+    });
+    expect(changed.isError).not.toBe(true);
+    await expect(slider).toHaveValue('150');
+    await expect(panel.getByRole('button', { name: '恢复桌宠声音' })).toBeVisible();
+    await expect.poll(() => pet.locator('.pet-body').evaluate((el) => el.clientWidth)).toBe(210);
+    const next = await state();
+    expect(next.settings).toMatchObject({
+      scale: 1.5,
+      volume: 36,
+      muted: true,
+      bindings: { touch: '' },
+    });
+    expect(next.model.revision).toBe(initial.model.revision);
+    expect(next.settings.revision).not.toBe(initial.settings.revision);
+    await panel.getByRole('button', { name: '恢复桌宠声音' }).click();
+    await expect.poll(async () => (await state()).settings.muted).toBe(false);
+    expect((await change({ expectedRevision: next.settings.revision, volume: 64 })).isError).toBe(
+      true,
+    );
+    expect(
+      (await change({ scale: 2.5, volume: 21, bindings: { idle: 'missing-action' } })).isError,
+    ).toBe(true);
+    expect((await state()).settings).toMatchObject({ scale: 1.5, volume: 36, muted: false });
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    await panel.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+    await panel.mouse.down();
+    await panel.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2, { steps: 4 });
+    expect((await change({ scale: 1.25 })).isError).not.toBe(true);
+    await expect(slider).toHaveValue('125');
+    await panel.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
+    await panel.mouse.up();
+    await expect(slider).toHaveValue('125');
+    expect((await state()).settings.scale).toBe(1.25);
+    expect((await control('hide')).structuredContent).toMatchObject({ pet: { visible: false } });
+    expect((await control('show')).structuredContent).toMatchObject({ pet: { visible: true } });
+    expect((await control('reload_model')).isError).not.toBe(true);
+    await expect.poll(async () => (await state()).model.revision).not.toBe(initial.model.revision);
+    await expect.poll(async () => (await state()).model.status).toBe('ready');
+    expect((await control('close_panel')).structuredContent).toMatchObject({
+      panel: { visible: false },
+    });
+    expect((await call('pet_update', { action: 'state' })).structuredContent).toMatchObject({
+      phase: 'idle',
+    });
+    expect((await call('pet_model_library', { action: 'list' })).structuredContent).toMatchObject({
+      sources: [],
+      models: [],
+    });
+    expect((await call('pet_model_library', { action: 'remove', path: data })).isError).toBe(true);
+    expect(
+      (await call('pet_model_library', { action: 'remove-skin', id: initial.settings.skinId }))
+        .isError,
+    ).toBe(true);
+    expect((await call('pet_connection_state')).structuredContent).toMatchObject({
+      connection: { status: 'offline' },
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+test('MCP model library uses desktop pickers, hides paths and honors local approval', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'embodied-library-mcp-'));
+  await copyFile('src/renderer/public/skins/anelf/idle.png', join(source, 'pet.png'));
+  await writeFile(
+    join(source, 'manifest.json'),
+    JSON.stringify({
+      version: 1,
+      id: 'mcp-skin',
+      name: '切换测试',
+      animations: { idle: { file: 'pet.png', columns: 2, frames: 4, fps: 8 } },
+    }),
+  );
+  for (let i = 0; i < 3; i++) await writeFile(join(source, '示例' + i + '.model3.json'), '{}');
+  await app.evaluate(({ dialog }, directory) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  }, source);
+  const client = await connectMcp();
+  try {
+    const library = async (action: string, extra: Record<string, unknown> = {}) => {
+      const reply = await client.callTool({
+        name: 'pet_model_library',
+        arguments: { action, ...extra },
+      });
+      expect(JSON.stringify(reply)).not.toContain('embodied-library-mcp-');
+      return reply;
+    };
+    const added = await library('add-folder', { provider: 'live2d', limit: 1 });
+    expect(added.structuredContent).toMatchObject({ total: 3, nextOffset: 1 });
+    const sourceId = (added.structuredContent as { sources: { id: string }[] }).sources[0]!.id;
+    expect((await library('list', { query: '示例1' })).structuredContent).toMatchObject({
+      total: 1,
+      models: [{ name: '示例1' }],
+    });
+    await openSettings();
+    await panel.keyboard.press('Control+4');
+    await panel.locator('.model-library > summary').click();
+    await expect(panel.locator('.library-model')).toHaveCount(3);
+    expect((await library('remove', { id: sourceId })).structuredContent).toMatchObject({
+      total: 0,
+      sources: [],
+    });
+    await expect(panel.locator('.library-model')).toHaveCount(0);
+    const previous = (await panel.evaluate(() => window.embodied.snapshot())).appearance.skinId;
+    const imported = await library('import');
+    expect(imported.structuredContent).toMatchObject({ skinId: 'mcp-skin' });
+    await expect(pet.getByAltText('切换测试')).toBeVisible();
+    expect((await library('remove-skin', { id: 'mcp-skin' })).isError).toBe(true);
+    expect((await library('list')).structuredContent).toMatchObject({ skinId: 'mcp-skin' });
+    const switched = await client.callTool({
+      name: 'pet_configure_desktop',
+      arguments: { skinId: previous, scale: 1.1 },
+    });
+    expect(switched.structuredContent).toMatchObject({
+      settings: { skinId: previous, scale: 1.1 },
+    });
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+    });
+    expect((await library('remove-skin', { id: 'mcp-skin' })).isError).not.toBe(true);
+    expect(
+      (await panel.evaluate(() => window.embodied.snapshot())).appearance.skins.map((s) => s.id),
+    ).not.toContain('mcp-skin');
+    expect(await readdir(source)).toContain('pet.png');
+  } finally {
+    await client.close();
+  }
+});
+
 test('MCP configuration stays redacted, updates the UI and prevents stale form edits', async () => {
   await openSettings();
   const client = await connectMcp();
