@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 const defaultPort = 46187;
-function replaceFile(file: string, value: string) {
+export function replaceFile(file: string, value: string) {
   const temp = file + '.' + randomUUID() + '.tmp';
   try {
     writeFileSync(temp, value, { mode: 0o600, flag: 'wx', flush: true });

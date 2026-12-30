@@ -14,6 +14,7 @@ import type { Updater } from '../updates/updater';
 import type { SoundPreferences } from './sound';
 import type { PanelQuestions } from './renderer-driver';
 import type { DesktopSettings } from '../application/desktop-settings';
+import type { McpAccess } from '../application/mcp-access';
 
 interface Context {
   panel: BrowserWindow;
@@ -28,6 +29,7 @@ interface Context {
   behaviors: BehaviorPreferences;
   sound: SoundPreferences;
   preferences: DesktopSettings;
+  access: McpAccess;
   questions: PanelQuestions;
   apiUrl: string;
   controlNotice?: string;
@@ -95,6 +97,7 @@ export function connectViews(context: Context) {
     agentBusy: controller.hasWork('external'),
     settings: settings.view(),
     apiUrl: context.apiUrl,
+    mcpAccess: context.access.snapshot(),
     controlNotice: context.controlNotice,
     petViewport: viewport(),
     dataDirectory: context.dataDirectory,
@@ -190,6 +193,8 @@ export function connectViews(context: Context) {
       if (watchingDraft && available()) panel.webContents.send('app:draft', draft);
     }, 32);
   });
+  const publishAccess = () => updatePanel(() => ({ mcpAccess: context.access.snapshot() }));
+  context.access.on('state', publishAccess);
   updater.on('state', () => updatePanel(() => ({ update: updater.snapshot() })));
   const publishAppearance = () => {
     updatePanel(appearance);
@@ -222,6 +227,7 @@ export function connectViews(context: Context) {
       publishReceipts();
     },
     close() {
+      context.access.off('state', publishAccess);
       clearTimeout(draftTimer);
       clearTimeout(receiptTimer);
     },

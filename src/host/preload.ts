@@ -18,6 +18,7 @@ const bridge: DesktopBridge = {
   checkAccess: () => ipcRenderer.invoke('app:check-access'),
   retryContext: (revision) => ipcRenderer.invoke('app:retry-context', revision),
   copyMcpConfiguration: () => ipcRenderer.invoke('app:copy-mcp'),
+  mcpAccess: (input) => ipcRenderer.invoke('app:mcp-access', input),
   revealMcpToken: () => ipcRenderer.invoke('app:reveal-mcp-token'),
   send: (text, expectedRevision, editId) =>
     ipcRenderer.invoke('app:send', { text, expectedRevision, editId }),

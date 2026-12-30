@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Express } from 'express';
+import express, { type Express, type RequestHandler, type Response } from 'express';
+import type { McpLink } from './mcp-link';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { ControlService } from '../runtime/ports';
@@ -11,6 +12,7 @@ export function mountMcp(
   app: Express,
   controller: ControlService,
   extensions: readonly McpExtension[] = [],
+  link?: McpLink,
 ): () => Promise<void> {
   const sessions = new Map<
     string,
@@ -23,7 +25,27 @@ export function mountMcp(
   >();
   let initializing = 0;
   let closing = false;
-  app.all('/mcp', async (req, res) => {
+  let generation = 0;
+  const open = new Set<Response>();
+  const reset = async () => {
+    generation++;
+    // Also finish requests waiting for a JSON result or an incomplete request body.
+    for (const response of open) {
+      if (!response.headersSent) response.status(401).end();
+      else response.end();
+    }
+    open.clear();
+    await Promise.allSettled([...sessions.values()].map((session) => session.close()));
+  };
+  const unwatch = link?.onReplace(() => {
+    void reset();
+  });
+  const handle: RequestHandler = async (req, res) => {
+    const current = generation;
+    if (link && res.locals.grant !== current) {
+      res.status(401).end();
+      return;
+    }
     if (closing) {
       res.status(503).end();
       return;
@@ -63,6 +85,10 @@ export function mountMcp(
         sessionIdGenerator: randomUUID,
         enableJsonResponse: true,
         onsessioninitialized: (id) => {
+          if (closing || current !== generation) {
+            void session.close().catch(() => {});
+            return;
+          }
           sessions.set(id, session);
         },
       }),
@@ -75,6 +101,7 @@ export function mountMcp(
     };
     try {
       await mcp.connect(session.transport);
+      if (closing || current !== generation) return;
       const onclose = session.transport.onclose;
       session.transport.onclose = () => {
         onclose?.();
@@ -85,7 +112,26 @@ export function mountMcp(
       initializing--;
       if (!session.transport.sessionId) await session.close();
     }
-  });
+  };
+  if (link) {
+    app.all(
+      /^\/agent(?:\/|$)/,
+      (req, res, next) => {
+        if (!link.authorize(req.originalUrl)) {
+          res.status(401).json({ error: 'unauthorized' });
+          return;
+        }
+        // Do not pass the address credential into the SDK, error pages or tool context.
+        req.url = req.originalUrl = '/mcp';
+        res.locals.grant = generation;
+        open.add(res);
+        res.once('close', () => open.delete(res));
+        next();
+      },
+      express.json({ limit: '64kb' }),
+      handle,
+    );
+  } else app.all('/mcp', handle);
   const timer = setInterval(() => {
     for (const session of sessions.values())
       if (!session.active && session.touched < Date.now() - 15 * 60000)
@@ -95,6 +141,7 @@ export function mountMcp(
   return async () => {
     closing = true;
     clearInterval(timer);
-    await Promise.all([...sessions.values()].map((session) => session.close()));
+    unwatch?.();
+    await reset();
   };
 }

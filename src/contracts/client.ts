@@ -2,6 +2,7 @@ import type { ActionResult } from '../protocol/schema';
 import type { PointerUpdate } from '../shared/hit-region';
 import type { PresentationOrder, ReceiptSummary } from '../protocol/presentation';
 import type { ChatLine, ConnectionState } from './channel';
+import type { AccessRequest, AccessState } from './mcp-access';
 import type {
   AccessReport,
   SettingsView,
@@ -48,6 +49,7 @@ export interface Snapshot {
   conversationKey: string;
   connectionUpdating: boolean;
   apiUrl: string;
+  mcpAccess: AccessState;
   controlNotice?: string;
   secureStorage: boolean;
   appearance: Appearance;
@@ -92,6 +94,7 @@ export interface DesktopBridge {
   checkAccess(): Promise<AccessReport>;
   retryContext(expectedRevision: string): Promise<void>;
   copyMcpConfiguration(): Promise<void>;
+  mcpAccess(request: AccessRequest): Promise<AccessState>;
   revealMcpToken(): Promise<string>;
   send(text: string, expectedRevision?: string, editId?: string): Promise<boolean>;
   editMessage(edit: ComposerEdit, kind?: 'message' | 'answer'): void;

@@ -38,6 +38,8 @@ import { ModelLibrary } from '../skins/library';
 import { modelSources } from '../composition/model-sources';
 import { registerDesktopOperations } from './desktop-operations';
 import { desktopMcp } from '../integrations/desktop/mcp';
+import { accessMcp } from '../integrations/desktop/access';
+import { createMcpAccess, panelAccess } from './mcp-access';
 import { appearanceSchema } from '../model/schema';
 import { PointerBoundary } from './pointer-boundary';
 import { PetDrag } from './pet-drag';
@@ -267,8 +269,15 @@ async function start(): Promise<void> {
     activate: activateModel,
   });
   const extensions = [desktopMcp(operations), anelfMcp(connection)];
+  const { access, localLink } = createMcpAccess(
+    join(data, 'mcp-access.json'),
+    apiToken,
+    controller,
+    () => extensions,
+  );
+  extensions.push(accessMcp(access, operations.approve));
   const { local, fallback } = await bindControl(process.env.EMBODIED_PORT, (port) =>
-    startServer(controller, apiToken, port, extensions),
+    startServer(controller, apiToken, port, extensions, localLink),
   );
   const notice = controlNotice(replaced, fallback);
   if (notice) log('control-recovery', notice);
@@ -286,6 +295,7 @@ async function start(): Promise<void> {
     sound,
     questions,
     apiUrl: local.url,
+    access,
     preferences,
     controlNotice: notice,
     dataDirectory: storage.data,
@@ -307,6 +317,9 @@ async function start(): Promise<void> {
   handle('app:connect', () => connection.control('connect'));
   handle('app:disconnect', () => connection.control('disconnect'));
   handle('app:check-access', () => connection.check());
+  handle('app:mcp-access', (input) =>
+    panelAccess(access, input, local.url, () => !quitting && panel.isVisible()),
+  );
   handle('app:reveal-mcp-token', () => (panel.isVisible() ? apiToken : ''));
   handle('app:copy-mcp', () =>
     clipboard.writeText(
@@ -584,8 +597,15 @@ async function start(): Promise<void> {
     views.close();
     void (async () => {
       try {
-        await Promise.all([controller.close(), connection.close(), updater.close()]);
-        await local.close();
+        const closing = await Promise.allSettled([
+          access.close(),
+          local.close(),
+          controller.close(),
+          connection.close(),
+          updater.close(),
+        ]);
+        const failure = closing.find((result) => result.status === 'rejected');
+        if (failure?.status === 'rejected') throw failure.reason;
       } catch (error) {
         log('shutdown-failed', String(error));
       } finally {
@@ -606,6 +626,8 @@ async function start(): Promise<void> {
       }
     })();
   });
+  await access.restore();
+  if (quitting) return;
   publishConnection(data, local.url, apiToken);
   log('ready', local.url);
   if (
