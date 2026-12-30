@@ -120,6 +120,10 @@ Anelf HTTP 频道属于 `integrations/anelf/`：它处理会话历史、SSE 重�
 4. **前端平台**：Unity 等可实现 PresentationChannel / ActionDriver；不必引用 React、DOM 反馈或 Cubism Web 组件。
 5. **MCP 业务工具**：通过 McpExtension 注入已有认证服务，继续传播 SDK AbortSignal。不要把产品配置加入通用动作协议。
 
+## 发布版本
+
+日常优化、问题修复和兼容现有使用方式的功能完善，默认只递增版本号末位。例如从 `0.3.0` 到 `0.3.1`，下一次常规迭代为 `0.3.2`。只有明确安排较大版本升级时才调整前两位。程序版本以 `package.json` 为准，发布标签使用 `v<版本>`，安装包、发布说明和应用内更新都应指向同一版本。
+
 ## 验证命令
 
 ```sh
