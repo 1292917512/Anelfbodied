@@ -25,13 +25,17 @@ HTTP 必须提供 `protocol`、`id`、`session`、`expiresAt` 和 `commands`。M
 | GET                 | `/v1/capabilities` | 能力和动作 JSON Schema                        |
 | POST                | `/v1/commands`     | 202 与当前回执；受理不代表完成                |
 | GET                 | `/v1/receipts/:id` | 指定回执                                      |
-| GET                 | `/v1/receipts`     | 最近最多 100 条                               |
+| GET                 | `/v1/receipts`     | 最近最多 100 条，可按任务筛选和精简           |
 | POST                | `/v1/cancel`       | `{id}` 或 `{session}`；等待实际停止后返回回执 |
 | POST / GET / DELETE | `/mcp`             | MCP 会话与工具协议                            |
 
 MCP 最多 16 个会话，每会话最多 32 个并发请求，闲置 15 分钟释放。正常退出的调用方应终止 MCP 会话。HTTP 和 MCP 使用相同命令身份。频道回复的本地气泡展示单独隔离，不属于外部控制命令。
 
 ## 回执与取消
+
+知道批次号时，直接用 `pet_state({"id":"q-7b42a"})` 或 `GET /v1/receipts/q-7b42a` 读取完整回执。只需要巡查进度时，MCP 可用 `pet_state({"session":"work","limit":5,"compact":true})`，HTTP 可用 `GET /v1/receipts?session=work&limit=5&compact=true`。
+
+这三个列表参数独立可选，与单条查询的 `id` 和 `waitMs` 分开使用。先在保留的记录中精确匹配 `session`，再按受理时间从新到旧取 `limit` 条（1–100，默认 100）。`compact=true` 保留批次、进度、更新时间和每步 `outcome`，省略回答与详情。不带参数时仍返回最近的完整回执。
 
 回执包含 `status`、`completed`、`total`、逐步 `results` 和更新时间。状态为 `accepted`、`running`、`completed`、`cancelled`、`failed`、`unknown`。
 

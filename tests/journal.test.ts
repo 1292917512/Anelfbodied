@@ -57,6 +57,7 @@ describe('local receipt summaries', () => {
     const after = journal.summaries();
     const delta = receiptUpdate(before, after).receiptUpdates!;
     expect(delta.rows).toHaveLength(1);
+    expect(delta.order).toBeUndefined();
     expect(delta.rows[0]?.rowId).toBe(before[1]?.rowId);
     const result = applyReceiptUpdate(before, delta);
     expect(result).toEqual(after);
@@ -75,6 +76,7 @@ describe('local receipt summaries', () => {
     const next = journal.summaries();
     const changes = receiptUpdate(first, next).receiptUpdates!;
     expect(changes.rows).toHaveLength(1);
+    expect(changes.order).toEqual(next.map((row) => row.rowId));
     expect(applyReceiptUpdate(first, changes)).toEqual(next);
     expect(journal.recentReceipt(oldest)).toBeUndefined();
     now += 86_410_000;

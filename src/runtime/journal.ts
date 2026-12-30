@@ -8,6 +8,7 @@ import {
   terminal,
   type Action,
   type Receipt,
+  type ReceiptQuery,
   ControlError,
 } from '../protocol/schema';
 
@@ -70,14 +71,29 @@ export class Journal {
     const record = this.records.get(recordKey(owner, id));
     return record && structuredClone(record);
   }
-  private latest(owner?: string) {
-    return [...this.records.values()]
-      .filter((record) => !owner || record.owner === owner)
-      .slice(-100)
-      .reverse();
-  }
-  list(owner?: string): Receipt[] {
-    return this.latest(owner).map((record) => structuredClone(record.receipt));
+  list(owner?: string, { session, limit = 100, compact }: ReceiptQuery = {}): Receipt[] {
+    const entries = [...this.records.values()];
+    const result: Receipt[] = [];
+    for (let i = entries.length - 1; i >= 0 && result.length < limit; i--) {
+      const row = entries[i]!;
+      if (owner !== undefined && row.owner !== owner) continue;
+      const receipt = row.receipt;
+      if (session !== undefined && receipt.session !== session) continue;
+      if (compact) {
+        const { protocol, id, session, status, completed, total, updatedAt, results } = receipt;
+        result.push({
+          protocol,
+          id,
+          session,
+          status,
+          completed,
+          total,
+          updatedAt,
+          results: results.map(({ outcome }) => ({ outcome })),
+        });
+      } else result.push(structuredClone(receipt));
+    }
+    return result;
   }
   /** Reserve space for pending work, even if many newer queued jobs were cancelled. */
   private visibleRecords() {

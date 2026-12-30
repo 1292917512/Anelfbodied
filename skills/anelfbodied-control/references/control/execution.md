@@ -45,6 +45,8 @@ const batch = {
 
 `pet_state` 和 HTTP 查询仅提供回执，不会重新执行命令，也不提供桌面画面。列表最多最近 100 条，已知 ID 应直接查询该 ID。
 
+多批次共用同一任务时，若工具支持列表筛选，调用 `pet_state({"session":"task-session-id","limit":5,"compact":true})` 可只看这项任务最近五批的进度和每步 `outcome`。此模式省略回答和详情。需要用户回答时，用对应的 `id` 单独查询，不带列表参数。
+
 ## 去重与断线
 
 提交前保留完整原批次。相同来源下相同 ID 和相同规范化内容返回已有回执，不重复执行。重试时连同 `expiresAt`、`session`、动作顺序一起保持不变；同 ID 改内容会返回 `id_conflict`。

@@ -406,6 +406,82 @@ describe('HTTP and real MCP transport', () => {
     }
   });
 
+  it('filters recent receipts before limiting and omits answers from compact HTTP and MCP lists', async () => {
+    const journal = new Journal();
+    const now = Date.now();
+    const save = (id: string, session = 'work', owner = 'external') =>
+      journal.put({
+        owner,
+        hash: id,
+        expiresAt: now + 30000,
+        receipt: {
+          protocol: PROTOCOL,
+          id,
+          session,
+          updatedAt: now,
+          status: 'completed',
+          completed: 1,
+          total: 1,
+          results: [
+            { outcome: 'completed', answer: 'private reply ' + id, detail: 'private details' },
+          ],
+          detail: 'private note',
+        },
+      });
+    save('first');
+    save('second');
+    for (let i = 0; i < 103; i++) save('other-' + i, 'other');
+    save('third');
+    save('secret', 'work', 'channel');
+    controller = new Controller({ execute: async () => ({ outcome: 'completed' }) }, journal);
+    local = await startServer(controller, token);
+    const headers = { Authorization: 'Bearer ' + token };
+    const http = (query: string) => fetch(local!.url + '/v1/receipts' + query, { headers });
+    const client = new Client({ name: 'receipt-list', version: '1.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('/mcp', local.url), { requestInit: { headers } }),
+    );
+    const state = (args: Record<string, unknown>) =>
+      client.callTool({ name: 'pet_state', arguments: args });
+    try {
+      const report = await state({ session: 'work', limit: 2, compact: true });
+      expect(report.isError).not.toBe(true);
+      expect(JSON.stringify(report)).not.toMatch(/private|secret|answer|detail/);
+      expect(report.structuredContent).toMatchObject({
+        receipts: [
+          { id: 'third', results: [{ outcome: 'completed' }] },
+          { id: 'second', results: [{ outcome: 'completed' }] },
+        ],
+      });
+      expect(await (await http('?session=work&limit=2&compact=true')).json()).toEqual(
+        report.structuredContent,
+      );
+      expect(await (await http('?limit=1&compact=false')).json()).toMatchObject({
+        receipts: [{ id: 'third', results: [{ answer: 'private reply third' }] }],
+      });
+      expect((await state({ id: 'second' })).structuredContent).toMatchObject({
+        receipts: [
+          { id: 'second', detail: 'private note', results: [{ answer: 'private reply second' }] },
+        ],
+      });
+      expect((await state({ session: 'missing' })).structuredContent).toEqual({ receipts: [] });
+      expect((await (await http('')).json()).receipts).toHaveLength(100);
+      for (const query of ['?limit=0', '?limit=101', '?limit=1&limit=2', '?compact=1', '?session='])
+        expect((await http(query)).status).toBe(422);
+      for (const args of [
+        { id: 'third', limit: 1 },
+        { compact: 'yes' },
+        { session: 'other', waitMs: 50 },
+        { limit: 101 },
+        { limit: 1.5 },
+        { id: 'third', session: 'work' },
+      ])
+        expect((await state(args)).isError).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('injects MCP SDK abort into the shared controller and clears the running action', async () => {
     let cancelled = false;
     controller = new Controller(

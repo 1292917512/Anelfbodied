@@ -65,7 +65,7 @@ export type ConnectionUpdate = Omit<ConnectionState, 'messages'> & {
 };
 export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & {
   connection?: ConnectionUpdate;
-  receiptUpdates?: { order: number[]; rows: PanelReceipt[] };
+  receiptUpdates?: { order?: number[]; rows: PanelReceipt[] };
 };
 export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
 export interface ComposerEdit {

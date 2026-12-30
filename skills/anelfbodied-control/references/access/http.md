@@ -12,6 +12,8 @@
 
 JSON 请求设置 `Content-Type: application/json`。HTTP 202 只表示受理；即使 HTTP 请求已结束，动作仍可能运行。频道配置工具位于 MCP，没有 `/v1/configure`、`/v1/settings` 或其他 HTTP 配置端点。
 
+只看某个任务的进度可用 `GET /v1/receipts?session=work&limit=5&compact=true`。先按 `session` 精确匹配，再取最近 `limit` 条（1–100）。精简列表省略回答和详情，读取实际回答请按批次号单独查询。
+
 ## 最小提交示例
 
 以下 Node.js 示例读取调用方已有的环境变量，不在文件中保存凭据。只有明确使用此入口时才运行。它只提交一次并查询当前状态，不自动重试：

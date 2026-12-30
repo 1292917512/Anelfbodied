@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { PROTOCOL, cancelSchema, commandSchema } from '../protocol/schema';
+import { PROTOCOL, cancelSchema, commandSchema, receiptQuerySchema } from '../protocol/schema';
 import { actionKinds, matchingActions, modelActionCounts } from '../model/action-search';
 import type { ModelCapabilities } from '../protocol/model';
 import type { ControlService } from '../runtime/ports';
@@ -146,15 +146,19 @@ export function createMcp(
     'pet_state',
     {
       description:
-        'Read recent receipts or query one command by id. With id, optional waitMs (0–30000) waits up to that many milliseconds for completion. A timeout or cancelling this read leaves the job running. Check status and results (including ask answers). An empty list cannot confirm success.',
-      inputSchema: z
-        .object({ id: commandSchema.shape.id.optional(), waitMs })
-        .strict()
-        .refine(({ id, waitMs }) => waitMs === undefined || !!id, 'waitMs requires id'),
+        'Read receipts. For a list, filter by exact session, limit to the newest 1–100 matches, and use compact=true to omit answers and details. For one full result (including ask answers), use id and optional waitMs (0–30000). Timing out or cancelling this read leaves the job running. An empty list cannot confirm success.',
+      inputSchema: receiptQuerySchema
+        .extend({ id: commandSchema.shape.id.optional(), waitMs })
+        .refine(({ id, waitMs }) => waitMs === undefined || !!id, 'waitMs requires id')
+        .refine(
+          ({ id, session, limit, compact }) =>
+            !id || (session === undefined && limit === undefined && compact === undefined),
+          'List filters cannot be used with id',
+        ),
       annotations: { readOnlyHint: true },
     },
-    async ({ id, waitMs }, extra) => {
-      if (!id) return result({ receipts: controller.list(owner) });
+    async ({ id, waitMs, ...query }, extra) => {
+      if (!id) return result({ receipts: controller.list(owner, query) });
       const receipt = controller.get(owner, id);
       if (!receipt) return result({ receipts: [] });
       const latest = waitMs

@@ -1,4 +1,11 @@
-import type { Action, ActionResult, Cancel, Receipt, capabilities } from '../protocol/schema';
+import type {
+  Action,
+  ActionResult,
+  Cancel,
+  Receipt,
+  ReceiptQuery,
+  capabilities,
+} from '../protocol/schema';
 import type { ModelCapabilities } from '../protocol/model';
 import type { PresentationOrder } from '../protocol/presentation';
 
@@ -14,7 +21,7 @@ export interface ControlService {
   submit(owner: string, input: unknown): Receipt;
   commandDeadline(owner: string, id: string): number;
   get(owner: string, id: string): Receipt | undefined;
-  list(owner?: string): Receipt[];
+  list(owner?: string, query?: ReceiptQuery): Receipt[];
   wait(owner: string, id: string, options?: ReceiptWait): Promise<Receipt>;
   cancel(owner: string, target: Cancel): Promise<Receipt[]>;
 }

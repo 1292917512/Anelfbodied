@@ -10,6 +10,7 @@ import {
   type Cancel,
   type Command,
   type Receipt,
+  type ReceiptQuery,
 } from '../protocol/schema';
 import { Journal, recordKey } from './journal';
 import type { ActionDriver, ControlService, ReceiptWait } from './ports';
@@ -118,8 +119,8 @@ export class Controller extends EventEmitter implements ControlService {
   get(owner: string, id: string): Receipt | undefined {
     return this.journal.get(owner, id)?.receipt;
   }
-  list(owner?: string): Receipt[] {
-    return this.journal.list(owner);
+  list(owner?: string, query?: ReceiptQuery): Receipt[] {
+    return this.journal.list(owner, query);
   }
   get active(): boolean {
     return this.hasWork();

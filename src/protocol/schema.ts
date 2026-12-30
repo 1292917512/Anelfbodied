@@ -64,6 +64,14 @@ export const commandSchema = z
     commands: z.array(actionSchema).min(1).max(16),
   })
   .strict();
+export const receiptQuerySchema = z
+  .object({
+    session: identifier.optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    compact: z.boolean().optional(),
+  })
+  .strict();
+export type ReceiptQuery = z.infer<typeof receiptQuerySchema>;
 export const cancelSchema = z
   .object({ id: identifier.optional(), session: identifier.optional() })
   .strict()

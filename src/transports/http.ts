@@ -1,11 +1,24 @@
 import express from 'express';
 import { createServer, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { ZodError } from 'zod';
-import { cancelSchema, ControlError } from '../protocol/schema';
+import { z, ZodError } from 'zod';
+import { cancelSchema, ControlError, receiptQuerySchema } from '../protocol/schema';
 import type { ControlService } from '../runtime/ports';
 import { mountMcp } from './mcp-http';
 import type { McpExtension } from './mcp-extension';
+
+const receiptQuery = receiptQuerySchema.extend({
+  limit: z
+    .string()
+    .regex(/^[1-9]\d{0,2}$/)
+    .transform(Number)
+    .pipe(receiptQuerySchema.shape.limit.unwrap())
+    .optional(),
+  compact: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+});
 
 export interface LocalServer {
   server: Server;
@@ -42,8 +55,8 @@ export async function startServer(
   app.post('/v1/commands', (req, res) => {
     res.status(202).json(controller.submit('external', req.body));
   });
-  app.get('/v1/receipts', (_req, res) => {
-    res.json({ receipts: controller.list('external') });
+  app.get('/v1/receipts', (req, res) => {
+    res.json({ receipts: controller.list('external', receiptQuery.parse(req.query)) });
   });
   app.get('/v1/receipts/:id', (req, res) => {
     const receipt = controller.get('external', req.params.id);
