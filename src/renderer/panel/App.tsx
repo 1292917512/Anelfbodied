@@ -12,21 +12,17 @@ import { connectionLabels } from '../connection-state';
 import { ConnectionStatus } from './ConnectionStatus';
 import { observeState } from '../observe-state';
 import { PanelQuestion } from './PanelQuestion';
-
-const pages = [
-  { id: 'history', icon: 'chat', short: '对话', label: '对话记录' },
-  { id: 'receipts', icon: 'history', short: '回执', label: '执行回执' },
-  { id: 'settings', icon: 'settings', short: '连接', label: '连接设置' },
-  { id: 'appearance', icon: 'skin', short: '形象', label: '更换形象' },
-] as const;
+import { pages, PanelGuide } from './PanelGuide';
 
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [view, setView] = useState<PanelView>('settings');
   const [error, setError] = useState('');
   const [historyRequest, setHistoryRequest] = useState<{ replyId?: string }>({});
+  const guide = useRef<HTMLDialogElement>(null);
   const nav = useRef<HTMLElement>(null);
   const navigate = (next: PanelView, reveal = false, replyId?: string) => {
+    guide.current?.close();
     setError('');
     setView(next);
     if (next === 'history' && reveal) setHistoryRequest({ replyId });
@@ -60,6 +56,10 @@ export function App() {
     const keyboard = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
       if (event.target instanceof Element && event.target.closest('dialog')) return;
+      if (event.key === 'F1') {
+        event.preventDefault();
+        if (!event.repeat) guide.current?.showModal();
+      }
       if (event.key === 'Escape') window.embodied.hidePanel();
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -86,6 +86,9 @@ export function App() {
     window.embodied.watchReceipts(true);
     return () => window.embodied.watchReceipts(false);
   }, [view]);
+  useEffect(() => {
+    if (!snapshot?.visible || snapshot.question) guide.current?.close();
+  }, [snapshot?.visible, snapshot?.question?.id]);
   const run = useCallback((task: () => Promise<unknown>) => {
     setError('');
     void task().catch((error) =>
@@ -115,6 +118,16 @@ export function App() {
           </span>
         </div>
         <button
+          className="icon-button guide-toggle"
+          aria-label="操作指南"
+          title="操作指南 · F1"
+          aria-keyshortcuts="F1"
+          aria-haspopup="dialog"
+          onClick={() => guide.current?.showModal()}
+        >
+          <Icon name="help" />
+        </button>
+        <button
           className={'icon-button sound-toggle' + (sound.muted ? ' selected' : '')}
           aria-label={soundAction}
           title={soundAction + ' · ' + sound.volume + '%'}
@@ -131,6 +144,7 @@ export function App() {
           <Icon name="close" />
         </button>
       </header>
+      <PanelGuide dialog={guide} navigate={navigate} />
       <nav ref={nav} className="window-actions" aria-label="桌宠面板">
         {pages.map(({ id, icon, short, label }, index) => (
           <button

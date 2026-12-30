@@ -3145,6 +3145,43 @@ test('panel and wheel follow light and dark mode without obscuring the desktop',
   }
 });
 
+test('the in-app guide restores input focus, respects modal keys and opens pages without losing work', async () => {
+  await openSettings();
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.webContents.getURL().includes('view=pet'))!
+      .setSize(360, 460);
+  });
+  await panel.keyboard.press('Control+1');
+  const draft = panel.getByLabel('输入消息');
+  await draft.fill('我想先知道怎么操作');
+  await draft.press('F1');
+  const guide = panel.getByRole('dialog', { name: '操作指南' });
+  await expect(guide).toBeVisible();
+  await expect(guide.getByRole('button', { name: '关闭操作指南' })).toBeFocused();
+  await panel.keyboard.press('Control+f');
+  await expect(panel.locator('.conversation-tools input')).toHaveCount(0);
+  await panel.keyboard.press('Control+4');
+  await expect(guide).toBeVisible();
+  await expect(guide.getByText('形象', { exact: true })).toBeInViewport();
+  await panel.screenshot({ path: 'test-results/panel-guide.png' });
+  await panel.keyboard.press('Escape');
+  await expect(guide).not.toBeVisible();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('我想先知道怎么操作');
+  const open = panel.getByRole('button', { name: '操作指南', exact: true });
+  await open.click();
+  await guide.getByRole('button', { name: /回执/ }).click();
+  await expect(guide).not.toBeVisible();
+  await expect(panel.getByRole('heading', { name: '执行回执' })).toHaveCount(1);
+  await panel.keyboard.press('Control+1');
+  await expect(draft).toHaveValue('我想先知道怎么操作');
+  await open.click();
+  await panel.keyboard.press('F1');
+  await expect(guide).not.toBeVisible();
+  await expect(open).toBeFocused();
+});
+
 test('compact panel keeps edits, switches by shortcut and clears exposed credentials', async () => {
   await openSettings();
   await app.evaluate(({ BrowserWindow }) =>

@@ -26,7 +26,7 @@
   flex-shrink: 0;
   justify-content: space-between;
   padding: 9px 12px 4px 16px;
-  gap: 8px;
+  gap: 4px;
   -webkit-app-region: drag;
   user-select: none;
 }
@@ -48,8 +48,8 @@
   letter-spacing: -0.35px;
   font-weight: 650;
 }
-.sound-toggle,
-.close-panel {
+.float-header .icon-button {
+  flex: none;
   -webkit-app-region: no-drag;
 }
 .pending-question {
@@ -69,6 +69,7 @@
 .pending-question .answer-time {
   margin-right: 4px;
 }
+.panel-guide,
 .question-dialog {
   width: min(410px, calc(100% - 44px));
   padding: 0;
@@ -77,14 +78,93 @@
   border: none;
   overflow: visible;
 }
+.panel-guide::backdrop,
 .question-dialog::backdrop {
   background: #0e201e65;
   border-radius: 22px;
   margin: 8px;
   backdrop-filter: blur(2px);
 }
-.floating-shell:has(.question-dialog[open]) .float-header {
+.floating-shell:has(dialog[open]) .float-header {
   -webkit-app-region: no-drag;
+}
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 60px);
+  background: var(--paper);
+  border-radius: 18px;
+  box-shadow: 0 12px 24px #112a2924;
+  animation: question-enter 160ms var(--ease);
+  overflow: hidden;
+}
+.guide-body header,
+.guide-link,
+.guide-keys {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guide-body header {
+  justify-content: space-between;
+  padding: 12px 12px 8px 18px;
+}
+.guide-body h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.guide-body .detail-scroll {
+  flex: 0 1 auto;
+  padding-block: 0 14px;
+}
+.guide-gestures {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.9;
+  margin-bottom: 5px;
+}
+.guide-gestures b,
+.guide-link svg {
+  color: var(--green);
+}
+.guide-link {
+  width: 100%;
+  border: none;
+  padding: 7px 4px;
+  text-align: left;
+}
+.guide-link span {
+  flex: 1;
+}
+.guide-link small {
+  display: block;
+  color: var(--muted);
+  margin-top: 1px;
+  font-size: 11px;
+}
+.guide-link svg:last-child {
+  width: 13px;
+}
+.guide-keys {
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.guide-body kbd {
+  font:
+    11px 'Segoe UI',
+    sans-serif;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--canvas);
+  padding: 2px 5px;
+  color: var(--muted);
 }
 .question-dialog .pet-bubble {
   position: relative;
@@ -647,6 +727,17 @@
 @media (max-width: 375px) {
   .float-header {
     padding-inline: 12px;
+    gap: 2px;
+  }
+  .companion-identity {
+    gap: 6px;
+  }
+  .companion-identity strong {
+    font-size: 14px;
+  }
+  .companion-identity .connection {
+    padding-inline: 6px;
+    white-space: nowrap;
   }
   .detail-scroll {
     padding-inline: 13px;
