@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AccessState } from '../../contracts/mcp-access';
-import { McpLinks } from './McpLinks';
+import { McpLinks, type CopyTarget } from './McpLinks';
 import { Icon } from '../components/Icon';
 
 export function McpPanel({
   url,
   access,
+  showManual,
   run,
 }: {
   url: string;
   access: AccessState;
+  showManual: boolean;
   run(task: () => Promise<unknown>): void;
 }) {
   const [token, setToken] = useState('');
@@ -18,7 +20,8 @@ export function McpPanel({
     request.current++;
     setToken('');
   };
-  const [copied, setCopied] = useState(false);
+  const [target, setCopied] = useState<CopyTarget>();
+  const copied = target === 'manual';
   useEffect(() => {
     const reset = () => {
       if (document.hidden) conceal();
@@ -32,15 +35,16 @@ export function McpPanel({
     };
   }, []);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2500);
+    if (!target) return;
+    const timer = setTimeout(() => setCopied(undefined), 2500);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [target]);
   return (
     <section className="mcp-view">
-      <McpLinks access={access} run={run} />
+      <McpLinks access={access} run={run} copied={target} onCopy={setCopied} />
       <details
         className="disclosure mcp-details"
+        open={showManual}
         onToggle={(e) => {
           if (!e.currentTarget.open) conceal();
         }}
@@ -62,8 +66,9 @@ export function McpPanel({
           className="primary"
           onClick={() =>
             run(async () => {
+              setCopied(undefined);
               await window.embodied.copyMcpConfiguration();
-              setCopied(true);
+              setCopied('manual');
             })
           }
         >

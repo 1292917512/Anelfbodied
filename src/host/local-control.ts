@@ -70,5 +70,7 @@ export function controlNotice(replaced: boolean, fallback: boolean) {
     replaced && '原控制凭据不可用，已生成新凭据。',
     fallback && `默认端口 ${defaultPort} 不可用，本次已切换到空闲端口。`,
   ].filter(Boolean);
-  return changes.length ? changes.join('') + '请用当前配置更新已接入的 Agent。' : undefined;
+  return changes.length
+    ? changes.join('') + '请重新复制本机接入地址或手动配置，更新已接入的 Agent。'
+    : undefined;
 }

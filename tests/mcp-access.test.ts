@@ -130,6 +130,59 @@ it('fails closed for invalid, public, missing, occupied or downgraded network se
   await secure.access.close();
 });
 
+it('can save a failed revocation without bringing the old address back', async () => {
+  for (const retry of ['manual', 'shutdown']) {
+    const a = runtime();
+    await a.access.change({ action: 'issue_local' });
+    await a.access.change(enable);
+    const original = a.access.address('lan', base);
+    const local = a.access.address('local', base);
+    const before = a.access.snapshot().revision;
+    const save = a.options.save;
+    a.options.save = () => {
+      throw new Error('sensitive path');
+    };
+    await expect(a.access.change({ action: 'disable_lan' })).rejects.toThrow('重启');
+    expect(a.remote.authorize(new URL(original).pathname)).toBe(false);
+    expect(a.access.snapshot()).toMatchObject({ unsaved: true, lan: undefined });
+    await expect(a.access.retrySave(before)).rejects.toThrow('已变化');
+    const current = a.access.snapshot().revision;
+    await expect(a.access.retrySave(current)).rejects.toThrow('重试');
+    a.options.save = save;
+    if (retry === 'manual') {
+      await a.access.retrySave(current);
+      expect(a.access.snapshot()).toMatchObject({ unsaved: false, notice: undefined });
+    }
+    await a.access.close();
+    const restored = runtime(a.read());
+    await restored.access.restore();
+    expect(restored.listen).not.toHaveBeenCalled();
+    expect(restored.access.address('local', base)).toBe(local);
+    await restored.access.close();
+  }
+});
+
+it('reports lost networks and refreshes the same address without opening a new port', async () => {
+  const a = runtime();
+  await a.access.change(enable);
+  const current = a.access.address('lan', base);
+  const revision = a.access.snapshot().revision;
+  const notify = vi.fn();
+  a.access.on('state', notify);
+  a.options.interfaces = () => [];
+  a.access.refresh();
+  expect(a.access.snapshot().lan?.issue).toContain('网络不可用');
+  expect(() => a.access.address('lan', base)).toThrow('网络不可用');
+  a.options.interfaces = () => [lan.host];
+  a.access.refresh();
+  expect(a.access.snapshot().lan?.issue).toBeUndefined();
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(a.access.snapshot().revision).toBe(revision);
+  expect(a.access.address('lan', base)).toBe(current);
+  expect(a.listen).toHaveBeenCalledOnce();
+  await a.access.close();
+});
+
 it('does not publish uncommitted settings, even on disk failures, cancellation and stale writes', async () => {
   const a = runtime();
   const initial = a.access.snapshot().revision;

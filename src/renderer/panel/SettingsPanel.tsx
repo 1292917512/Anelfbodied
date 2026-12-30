@@ -55,7 +55,12 @@ export function SettingsPanel({
       </div>
       <div hidden={source !== 'mcp'}>
         {active && snapshot.visible && source === 'mcp' && (
-          <McpPanel url={snapshot.apiUrl} access={snapshot.mcpAccess} run={run} />
+          <McpPanel
+            url={snapshot.apiUrl}
+            access={snapshot.mcpAccess}
+            showManual={!!snapshot.controlNotice}
+            run={run}
+          />
         )}
       </div>
       <details className="disclosure">

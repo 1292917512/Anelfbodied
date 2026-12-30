@@ -25,6 +25,7 @@ export const accessRequestSchema = z
   .object({
     action: z.enum([
       'refresh',
+      'retry_save',
       'copy_local',
       'copy_lan',
       'revoke_local',
@@ -44,4 +45,5 @@ export interface AccessState {
   transport: 'http' | 'https' | 'incomplete';
   lan?: LanSettings & { active: boolean; secure: boolean; issue?: string; sessions: number };
   notice?: string;
+  unsaved: boolean;
 }

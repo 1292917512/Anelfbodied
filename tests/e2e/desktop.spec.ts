@@ -1159,6 +1159,7 @@ test(
     const recovery = panel.locator('.connection-recovery');
     await expect(recovery).toContainText('已生成新凭据');
     await recovery.getByRole('button', { name: '查看当前配置' }).click();
+    await expect(panel.getByLabel('本机 MCP 地址')).toBeVisible();
     await expect(panel.getByLabel('本机 MCP 地址')).toHaveValue(connection.url + '/mcp');
     expect(connection.token).toMatch(/^[a-f0-9]{64}$/);
     expect((await request('/v1/capabilities')).ok).toBe(true);
@@ -4413,8 +4414,13 @@ test('one direct MCP address configures the desktop and offline chat without hea
     ).toBe(false);
     expect((await panel.content()).includes('abm_')).toBe(false);
     await panel.getByRole('button', { name: '撤销本机地址' }).click();
+    await expect(panel.locator('.mcp-confirm').getByRole('button', { name: '取消' })).toBeFocused();
+    await panel.keyboard.press('Escape');
+    await expect(panel.getByRole('button', { name: '撤销本机地址' })).toBeFocused();
+    await panel.keyboard.press('Enter');
     await panel.getByRole('button', { name: '确认撤销' }).click();
     await expect(panel.getByText('已撤销本机地址', { exact: true })).toBeVisible();
+    await expect(button).toBeFocused();
     await expect(panel.getByText('本机地址已建立 1 个 MCP 会话')).toHaveCount(0);
     expect((await fetch(first, { headers: { 'mcp-session-id': direct.sessionId! } })).status).toBe(
       401,
@@ -4430,6 +4436,10 @@ test('one direct MCP address configures the desktop and offline chat without hea
     await panel.getByLabel('仅允许此电脑访问').fill('8.8.8.8');
     await expect(panel.getByText('请填写内网或 VPN 的 IPv4 地址')).toBeVisible();
     await expect(allow).toBeDisabled();
+    await panel.getByRole('button', { name: '刷新本机网络' }).click();
+    await expect(panel.getByText('已刷新本机网络')).toBeVisible();
+    await expect(panel.getByLabel('局域网端口')).toHaveValue('80000');
+    await expect(panel.getByLabel('仅允许此电脑访问')).toHaveValue('8.8.8.8');
   } finally {
     await client.close();
   }

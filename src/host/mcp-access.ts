@@ -61,8 +61,9 @@ export async function panelAccess(
 ) {
   if (!visible()) throw new Error('请在接入设置中操作');
   const { action, lan, expectedRevision } = accessRequestSchema.parse(input);
-  if (action === 'refresh') return access.snapshot();
-  if (action !== 'copy_lan')
+  if (action === 'refresh') access.refresh();
+  else if (action === 'retry_save') await access.retrySave(expectedRevision);
+  else if (action !== 'copy_lan')
     await access.change({
       action: action === 'copy_local' ? 'issue_local' : action,
       expectedRevision,
@@ -76,10 +77,9 @@ export async function panelAccess(
       expectedRevision !== access.snapshot().revision
     )
       throw new Error('局域网接入已变化，请重新确认');
+    const address = access.address(action === 'copy_local' ? 'local' : 'lan', localUrl);
     try {
-      await clipboard.writeText(
-        access.address(action === 'copy_local' ? 'local' : 'lan', localUrl),
-      );
+      await clipboard.writeText(address);
     } catch {
       throw new Error('无法复制地址，请检查接入状态和剪贴板');
     }

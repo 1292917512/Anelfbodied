@@ -42,6 +42,7 @@ export class McpAccess extends EventEmitter {
   private remote?: LanEndpoint;
   private issue?: string;
   private notice?: string;
+  private unsaved = false;
   private revision = randomUUID();
   private pending?: Promise<void>;
   private closed = false;
@@ -87,21 +88,28 @@ export class McpAccess extends EventEmitter {
   }
   snapshot(): AccessState {
     const { local, lan } = this.grants;
+    const interfaces = this.interfaces();
+    const missing = this.remote && lan && !interfaces.includes(lan.settings.host);
     return {
       revision: this.revision,
       localIssued: !!local,
       localSessions: local ? this.sessions.local : 0,
-      interfaces: this.interfaces(),
+      interfaces,
       transport: this.runtime.transport,
       lan: lan && {
         ...lan.settings,
         active: !!this.remote,
         secure: lan.secure,
-        issue: this.issue,
+        issue: missing ? '选定的网络不可用，请恢复此网络或关闭后重新选择。' : this.issue,
         sessions: this.remote ? this.sessions.lan : 0,
       },
       notice: this.notice,
+      unsaved: this.unsaved,
     };
+  }
+  refresh() {
+    this.check();
+    this.emit('state');
   }
   /** Only the host clipboard handler calls this. Nothing secret enters application snapshots. */
   address(scope: 'local' | 'lan', localUrl: string) {
@@ -179,6 +187,21 @@ export class McpAccess extends EventEmitter {
       this.publish();
     });
   }
+  /** Never reactivate a revoked link after a failed write. Retry only the current grants. */
+  retrySave(expectedRevision?: string) {
+    return this.run(async () => {
+      this.check(expectedRevision);
+      if (!this.unsaved) return;
+      try {
+        this.runtime.save(this.grants);
+      } catch {
+        throw new Error(this.notice);
+      }
+      this.unsaved = false;
+      this.notice = undefined;
+      this.publish();
+    });
+  }
   async change(input: unknown, signal?: AbortSignal) {
     const { action, lan, expectedRevision } = accessChangeSchema.parse(input);
     return this.run(async () => {
@@ -215,8 +238,9 @@ export class McpAccess extends EventEmitter {
         throw error;
       }
       this.grants = next;
+      this.unsaved = unsaved;
       this.notice = unsaved
-        ? '本次运行已停用，但无法保存。请修复写入权限并在重启前再次停用。'
+        ? '地址已停用，但撤销操作未保存。重启后旧地址可能恢复，请修复写入权限并重试。'
         : undefined;
       const previous = this.remote;
       if (action === 'revoke_local' || action === 'issue_local') {
@@ -237,6 +261,13 @@ export class McpAccess extends EventEmitter {
     this.runtime.local.replace();
     this.remote?.replace();
     await this.pending?.catch(() => {});
+    if (this.unsaved) {
+      try {
+        this.runtime.save(this.grants);
+      } catch {
+        // The panel already warned that revocation was only effective in memory.
+      }
+    }
     await this.remote?.close();
     this.remote = undefined;
   }
