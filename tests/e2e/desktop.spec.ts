@@ -4216,6 +4216,13 @@ test('desktop MCP settings and windows work without chat and reject stale and pa
     });
     const control = (action: string, more: Record<string, unknown> = {}) =>
       call('pet_desktop_control', { action, ...more });
+    expect((await control('open_panel', { view: 'mcp' })).isError).not.toBe(true);
+    await expect(panel.getByRole('button', { name: '复制本机接入地址' })).toBeVisible();
+    await expect(panel.getByText('MCP 可用', { exact: true })).toBeVisible();
+    await expect(panel.getByLabel('频道地址')).toBeHidden();
+    expect((await control('open_panel', { view: 'settings' })).isError).not.toBe(true);
+    await expect(panel.getByLabel('频道地址')).toBeVisible();
+    await expect(panel.getByText('MCP 可用', { exact: true })).toBeHidden();
     expect((await control('open_panel', { view: 'appearance' })).isError).not.toBe(true);
     const slider = panel.getByRole('slider', { name: '桌宠大小' });
     await expect(slider).toHaveValue('100');

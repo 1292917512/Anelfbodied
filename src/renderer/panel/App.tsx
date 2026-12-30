@@ -16,11 +16,17 @@ import { pages, PanelGuide } from './PanelGuide';
 
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [view, setView] = useState<PanelView>('settings');
+  const [target, setView] = useState<PanelView>('settings');
+  const mcp = target === 'mcp';
+  const view = target === 'mcp' ? 'settings' : target;
   const [error, setError] = useState('');
   const [historyRequest, setHistoryRequest] = useState<{ replyId?: string }>({});
   const guide = useRef<HTMLDialogElement>(null);
   const nav = useRef<HTMLElement>(null);
+  const settingsContent = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (settingsContent.current) settingsContent.current.scrollTop = 0;
+  }, [mcp]);
   const navigate = (next: PanelView, reveal = false, replyId?: string) => {
     guide.current?.close();
     setError('');
@@ -112,9 +118,12 @@ export function App() {
             <img src={'./' + applicationIcon} alt="" />
           </span>
           <strong>{productName}</strong>
-          <span className={'connection ' + connection.status} role="status">
+          <span className={'connection ' + (mcp ? 'online' : connection.status)} role="status">
             <i />
-            频道{connection.status === 'syncing' ? '同步中' : connectionLabels[connection.status]}
+            {mcp
+              ? 'MCP 可用'
+              : '频道' +
+                (connection.status === 'syncing' ? '同步中' : connectionLabels[connection.status])}
           </span>
         </div>
         <button
@@ -183,13 +192,23 @@ export function App() {
           </button>
         </div>
       )}
-      {settings &&
+      {target === 'settings' &&
         connection.status !== 'offline' &&
         (connection.status !== 'online' || connection.detail) && (
           <ConnectionStatus connection={connection} />
         )}
-      <main hidden={!settings} className={settings ? 'detail-scroll' : undefined}>
-        <SettingsPanel active={settings} snapshot={snapshot} run={run} />
+      <main
+        ref={settingsContent}
+        hidden={!settings}
+        className={settings ? 'detail-scroll' : undefined}
+      >
+        <SettingsPanel
+          active={settings}
+          mcp={mcp}
+          navigate={navigate}
+          snapshot={snapshot}
+          run={run}
+        />
       </main>
       {view === 'appearance' && (
         <main className="detail-scroll" key="appearance">

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { Snapshot } from '../../contracts/client';
 import { UpdatePanel } from './UpdatePanel';
 import { ConnectionForm } from '../../integrations/anelf/ui/ConnectionForm';
@@ -7,30 +6,30 @@ import { McpPanel } from './McpPanel';
 export function SettingsPanel({
   snapshot,
   active,
+  mcp,
+  navigate,
   run,
 }: {
   snapshot: Snapshot;
   active: boolean;
+  mcp: boolean;
+  navigate(view: 'settings' | 'mcp'): void;
   run(task: () => Promise<unknown>): void;
 }) {
-  const [source, setSource] = useState<'anelf' | 'mcp'>('anelf');
-  useEffect(() => {
-    if (!active) setSource('anelf');
-  }, [active]);
   return (
     <div className="settings-view">
       <div className="segmented" role="group" aria-label="对话与 Agent 接入">
         <button
-          aria-pressed={source === 'anelf'}
-          className={source === 'anelf' ? 'selected' : ''}
-          onClick={() => setSource('anelf')}
+          aria-pressed={!mcp}
+          className={!mcp ? 'selected' : ''}
+          onClick={() => navigate('settings')}
         >
           Anelf 对话频道
         </button>
         <button
-          aria-pressed={source === 'mcp'}
-          className={source === 'mcp' ? 'selected' : ''}
-          onClick={() => setSource('mcp')}
+          aria-pressed={mcp}
+          className={mcp ? 'selected' : ''}
+          onClick={() => navigate('mcp')}
         >
           MCP 接入
         </button>
@@ -39,22 +38,18 @@ export function SettingsPanel({
         <div className="connection-recovery" role="status">
           <strong>本机 MCP 配置有变化</strong>
           <p>{snapshot.controlNotice}</p>
-          {source !== 'mcp' && (
-            <button type="button" onClick={() => setSource('mcp')}>
+          {!mcp && (
+            <button type="button" onClick={() => navigate('mcp')}>
               查看当前配置
             </button>
           )}
         </div>
       )}
-      <div hidden={source !== 'anelf'}>
-        <ConnectionForm
-          active={active && snapshot.visible && source === 'anelf'}
-          snapshot={snapshot}
-          run={run}
-        />
+      <div hidden={mcp}>
+        <ConnectionForm active={active && snapshot.visible && !mcp} snapshot={snapshot} run={run} />
       </div>
-      <div hidden={source !== 'mcp'}>
-        {active && snapshot.visible && source === 'mcp' && (
+      <div hidden={!mcp}>
+        {active && snapshot.visible && mcp && (
           <McpPanel
             url={snapshot.apiUrl}
             access={snapshot.mcpAccess}

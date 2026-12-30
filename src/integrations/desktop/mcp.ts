@@ -81,7 +81,7 @@ export const desktopMcp = (ops: DesktopOperations) =>
         'pet_desktop_control',
         {
           description:
-            'Show or hide the pet, open_panel (optional view), close_panel, move_to_cursor, reset_position, reload_model, stop_preview or stop desktop actions. stop leaves conversation turns running. Use pet_execute with perform for a model action. open_location (requires location) and quit require local approval.',
+            'Show or hide the pet, open_panel (view mcp for access addresses, settings for the conversation, history, receipts or appearance), close_panel, move_to_cursor, reset_position, reload_model, stop_preview or stop desktop actions. stop leaves conversation turns running. Use pet_execute with perform for a model action. open_location (requires location) and quit require local approval.',
           inputSchema: controlSchema,
         },
         async (input, extra) => {

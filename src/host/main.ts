@@ -574,6 +574,7 @@ async function start(): Promise<void> {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开控制浮层', click: () => desktop.showPanel() },
+      { label: 'MCP 接入', click: () => desktop.showPanel('mcp') },
       {
         label: '显示 / 隐藏桌宠',
         click: () => (pet.isVisible() ? pet.hide() : pet.showInactive()),

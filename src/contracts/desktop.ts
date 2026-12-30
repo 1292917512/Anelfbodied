@@ -19,7 +19,7 @@ export const desktopPatchSchema = z
   .strict();
 export type DesktopPatch = z.infer<typeof desktopPatchSchema>;
 
-export const panelViewSchema = z.enum(['history', 'settings', 'receipts', 'appearance']);
+export const panelViewSchema = z.enum(['history', 'settings', 'mcp', 'receipts', 'appearance']);
 export const locationSchema = z.enum(['data', 'skins', 'skin-guide']);
 export const updateActionSchema = z.enum(['check', 'download', 'cancel', 'install']);
 export const libraryRequestSchema = z

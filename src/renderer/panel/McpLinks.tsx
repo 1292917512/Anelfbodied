@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { AccessRequest, AccessState, LanSettings } from '../../contracts/mcp-access';
 import { Icon } from '../components/Icon';
 import { McpNetworkForm } from './McpNetworkForm';
@@ -20,7 +20,15 @@ export function McpLinks({ access, run, copied, onCopy }: Props) {
   const localRevoke = useRef<HTMLButtonElement>(null);
   const lanRevoke = useRef<HTMLButtonElement>(null);
   const copyLocal = useRef<HTMLButtonElement>(null);
+  const copyLan = useRef<HTMLButtonElement>(null);
   const network = useRef<HTMLElement>(null);
+  const focusAfter = useRef<RefObject<HTMLElement | null> | null>(null);
+  useLayoutEffect(() => {
+    if (pending || confirm || !focusAfter.current) return;
+    // A focus request before React re-enables the button is silently ignored.
+    if (document.activeElement === document.body) focusAfter.current.current?.focus();
+    focusAfter.current = null;
+  }, [pending, confirm, localIssued, lan?.active]);
   useEffect(() => {
     setConfirm(undefined);
   }, [access.revision]);
@@ -48,8 +56,11 @@ export function McpLinks({ access, run, copied, onCopy }: Props) {
         else if (action === 'revoke_local' || action === 'disable_lan') {
           const local = action === 'revoke_local';
           setMessage(local ? '已撤销本机地址' : '已关闭局域网，原地址已失效');
-          requestAnimationFrame(() => (local ? copyLocal : network).current?.focus());
-        } else onCopy(action === 'copy_local' ? 'local' : 'lan');
+          focusAfter.current = local ? copyLocal : network;
+        } else {
+          focusAfter.current = action === 'copy_local' ? copyLocal : copyLan;
+          onCopy(action === 'copy_local' ? 'local' : 'lan');
+        }
       } finally {
         setPending(undefined);
       }
@@ -60,8 +71,8 @@ export function McpLinks({ access, run, copied, onCopy }: Props) {
     const local = scope === 'local';
     const trigger = local ? localRevoke : lanRevoke;
     const cancel = () => {
+      focusAfter.current = trigger;
       setConfirm(undefined);
-      requestAnimationFrame(() => trigger.current?.focus());
     };
     if (confirm !== scope)
       return (
@@ -184,6 +195,7 @@ export function McpLinks({ access, run, copied, onCopy }: Props) {
             </p>
             <div className="mcp-actions">
               <button
+                ref={copyLan}
                 className="primary"
                 disabled={!!pending || !!lan.issue}
                 onClick={() => request('copy_lan')}
