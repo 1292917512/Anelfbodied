@@ -39,7 +39,12 @@ async function probePointer() {
     const window = BrowserWindow.getAllWindows().find((item) =>
       item.webContents.getURL().includes('view=pet'),
     )!;
-    const state = globalThis as unknown as { observedRegions: HitRegion[] };
+    const state = globalThis as unknown as {
+      observedRegions: HitRegion[];
+      regionUpdates: number;
+      maskBytes: number;
+      transforms: number;
+    };
     const contents = window.webContents;
     const probe: PointerProbe = {
       x: 0,
@@ -58,6 +63,31 @@ async function probePointer() {
       probe.ignored = ignored;
       original(ignored, options);
     };
+    // A visibility cycle publishes a full mask. Wait for the hide acknowledgement
+    // so in-flight transform-only messages cannot use a mask from before this probe.
+    let waitingForHide = true;
+    state.observedRegions = [];
+    state.regionUpdates = 0;
+    state.maskBytes = 0;
+    state.transforms = 0;
+    ipcMain.on('pet:regions', (event, regions: PointerUpdate[]) => {
+      if (event.sender !== contents) return;
+      if (waitingForHide) {
+        if (regions.length) return;
+        waitingForHide = false;
+        window.showInactive();
+      }
+      state.observedRegions = regions.map((region, i): HitRegion => {
+        if (region.kind === 'model') state.maskBytes += region.mask.bits.byteLength;
+        if (region.kind !== 'transform') return region;
+        const previous = state.observedRegions[i];
+        if (previous?.kind !== 'model') throw new Error('Transform without a model mask');
+        state.transforms++;
+        return { ...region, kind: 'model', mask: previous.mask };
+      });
+      state.regionUpdates++;
+    });
+    window.hide();
     ipcMain.on('pet:capture', (event, captured: boolean) => {
       if (event.sender === contents) probe.captured = captured;
     });
@@ -1019,22 +1049,24 @@ test.beforeEach(async () => {
     ],
     env: launchEnv,
   });
-  await expect.poll(() => app.windows().length).toBe(2);
+  // The host publishes this file after both initial loads, the tray and shutdown
+  // hooks are ready. Reloading a page during loadFile can interrupt host startup.
+  await expect(async () => {
+    connection = JSON.parse(
+      await readFile(join(data, 'connection.json'), 'utf8'),
+    ) as typeof connection;
+  }).toPass({ timeout: 15000 });
+  await expect
+    .poll(() => app.windows().filter((page) => page.url().includes('index.html')).length)
+    .toBe(2);
   panel = app.windows().find((page) => !page.url().includes('view=pet'))!;
   pet = app.windows().find((page) => page.url().includes('view=pet'))!;
-  await pet.waitForLoadState('load');
   await expect(pet.getByAltText('Anelf · 银蓝猫耳')).toBeVisible();
-  await app.evaluate(({ ipcMain, BrowserWindow }) => {
+  await app.evaluate(({ BrowserWindow }) => {
     const pet = BrowserWindow.getAllWindows().find((window) =>
       window.webContents.getURL().includes('view=pet'),
     )!;
     const contents = pet.webContents;
-    const state = globalThis as unknown as {
-      observedRegions: HitRegion[];
-      regionUpdates: number;
-      maskBytes: number;
-      transforms: number;
-    };
     let pressed = false;
     // Keep native hover input separate from the simulated pressed mouse button.
     contents.on('before-mouse-event', (event, mouse) => {
@@ -1047,24 +1079,7 @@ test.beforeEach(async () => {
         event.preventDefault();
       if (mouse.type === 'mouseUp') pressed = false;
     });
-    state.observedRegions = [];
-    state.regionUpdates = 0;
-    state.maskBytes = 0;
-    state.transforms = 0;
-    ipcMain.on('pet:regions', (event, regions: PointerUpdate[]) => {
-      if (event.sender !== contents) return;
-      state.observedRegions = regions.map((region, i): HitRegion => {
-        if (region.kind === 'model') state.maskBytes += region.mask.bits.byteLength;
-        if (region.kind !== 'transform') return region;
-        const previous = state.observedRegions[i];
-        if (previous?.kind !== 'model') throw new Error('Transform without a model mask');
-        state.transforms++;
-        return { ...region, kind: 'model', mask: previous.mask };
-      });
-      state.regionUpdates++;
-    });
   });
-  await pet.reload();
   expect(
     await app.evaluate(({ BrowserWindow, Menu }) => ({
       visible: BrowserWindow.getAllWindows()
@@ -1073,12 +1088,6 @@ test.beforeEach(async () => {
       menu: Menu.getApplicationMenu(),
     })),
   ).toEqual({ visible: false, menu: null });
-  await expect(pet.getByAltText('Anelf · 银蓝猫耳')).toBeVisible();
-  await expect(async () => {
-    connection = JSON.parse(
-      await readFile(join(data, 'connection.json'), 'utf8'),
-    ) as typeof connection;
-  }).toPass({ timeout: 8000 });
   errors.length = 0;
   for (const page of [panel, pet]) page.on('pageerror', (error) => errors.push(error.message));
 });
