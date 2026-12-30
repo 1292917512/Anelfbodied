@@ -3,7 +3,10 @@
 当前产品使用 Electron 和 React。Unity 前端尚未实现，但执行逻辑已通过接口与窗口、IPC 和图片渲染分离。
 
 ```text
-HTTP / MCP / Anelf 频道
+面板 / MCP 配置 → 应用设置服务 → 更新面板和桌宠
+Anelf 对话频道 → 对话记录和文字呈现
+
+HTTP / MCP 动作
           ↓ ControlService
 Controller ── Journal
           ↓ ActionDriver
@@ -29,7 +32,7 @@ PNG / Live2D / 其他已注册组件
 
 ESLint 限制核心层引用桌面或通信实现，也限制 React 页面直接引用主进程和运行时。
 
-Anelf HTTP/SSE、配置、技能和连接工具集中在 integrations/anelf/，通用 HTTP/MCP 传输层没有 Anelf 依赖。产品通过 McpExtension 注册业务工具，未来更换业务接入无需修改 ControlService。contracts/client.ts 是桌面产品组合契约，不属于可移植执行核心。
+桌面配置由 application/ 处理，MCP 管理工具在 integrations/desktop/。Anelf HTTP/SSE、对话配置、技能和连接工具集中在 integrations/anelf/，通用 HTTP/MCP 传输层没有 Anelf 依赖。产品通过 McpExtension 注册业务工具，未来更换业务接入无需修改 ControlService。contracts/client.ts 是桌面产品组合契约，不属于可移植执行核心。
 
 ## Unity 接入步骤
 

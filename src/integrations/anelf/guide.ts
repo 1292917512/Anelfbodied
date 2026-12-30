@@ -62,12 +62,12 @@ ${
       JSON.stringify(configuration, null, 2)
     : '本机 MCP 地址为 ' +
       endpoint +
-      '。本次没有附带控制 Token。可复用已验证的连接。缺少凭据时请提示用户通过桌宠的“复制 MCP 配置”手动配置，禁止猜测、读取其他凭据或用频道 API Token 代替。'
+      '。本次没有附带控制 Token。可复用已验证的连接。缺少配置时请提示用户在桌宠“连接 → MCP 接入”中复制适用的专用地址并填入可信的 MCP 客户端。请勿让用户在聊天中发送专用地址或 Token。'
 }
 
-该服务仅监听桌宠所在电脑的回环地址。如果你运行在另一台电脑或远端服务器上，这个地址不可直连；请说明需要用户提供可达的受认证代理或隧道，不要将它误当成你所在服务器的本机服务。
+以上回环地址仅适用于桌宠所在电脑。另一台电脑需使用桌宠“连接 → MCP 接入 → 另一台电脑”生成的可达专用地址。专用地址保留完整路径，无需另填控制 Token。请勿将频道 API Token 用作控制凭据。
 
-用 list_mcp_servers 和 get_mcp_server_config(server_name=实际服务名) 核对目标。只有缺失、地址可达且已取得凭据时才调用 add_mcp_server，参数为 name、transport="streamable_http"、url、headers 和 call_timeout=330。headers 要把配置中的请求头对象编码成 JSON 字符串。不要覆盖同名的其他服务或整份文件。
+用 list_mcp_servers 和 get_mcp_server_config(server_name=实际服务名) 核对目标。只有缺失、地址可达且已取得凭据时才调用 add_mcp_server，参数为 name、transport="streamable_http"、url、headers 和 call_timeout=330。本机手动配置的 headers 使用请求头对象编码成的 JSON 字符串。专用地址无需认证头。不要覆盖同名的其他服务或整份文件。
 
 先读 get_skill 返回的 mcp_servers 和 mcp_status。只有缺少关联时，才用 set_skill_mcp_servers(name="${skillName}", server_names=原有关联与实际服务名去重后的完整数组) 绑定。不要误删其他关联。停用的服务或本会话明确停用的分组要先征得用户同意。无法确定目标或缺少权限时，请说明缺少什么。
 

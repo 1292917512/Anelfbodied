@@ -6,6 +6,9 @@
 | -------------------------- | ---------------------------------------- | ------------------------------ |
 | Command / Receipt          | 一批操作、到期、逐步结果、部分完成       | 频道业务、窗口布局             |
 | ControlService             | 统一提交、查询、去重、取消               | HTTP、MCP SDK 或 Anelf 协议    |
+| DesktopSettings            | 桌宠偏好、修订校验和变更通知             | IPC、MCP 和窗口                |
+| McpAccess                  | 本机与局域网授权、启停和会话状态         | 对话身份和技能                 |
+| ConnectionService          | 对话配置、连接和状态同步                 | 桌面控制授权                   |
 | ActionDriver               | 执行动作，取消后返回真实结果             | 另建队列或去重表               |
 | PresentationChannel        | 交付执行与取消，匹配确认，重置失联执行器 | 模型资源                       |
 | ModelSession               | 模型激活、动作时段、环境行为恢复、释放   | 网络会话、原生窗口             |
@@ -29,7 +32,9 @@ src/
   behaviors/
     idle/ touch/ drag/ drop/ move/ talk/ emotion/
                              各自的行为选择与轻量反馈
-  transports/               通用 HTTP、MCP、stdio；提供 MCP 扩展注册点
+  application/              桌宠偏好和接入授权，不依赖窗口或传输
+  transports/               通用 HTTP、MCP、stdio 和 MCP 扩展注册点
+  integrations/desktop/     MCP 桌面偏好、窗口、模型库、更新与授权工具
   integrations/anelf/        Anelf HTTP/SSE、配置、会话、技能引导、MCP 工具
     ui/                     Anelf 表单与技能安装说明
   skins/                    皮肤存储、资源白名单、模型库、行为偏好
@@ -65,7 +70,15 @@ HTTP / MCP → ControlService → Controller → ActionDriver
 
 Anelf HTTP 频道属于 `integrations/anelf/`：它处理会话历史、SSE 重连、技能字段和远端停止，把话语转换成呈现命令。它不解析正文里的动作 JSON。Agent 的动作由关联 MCP 调用同一控制器；回执留在工具调用内。
 
-`integrations/anelf/mcp.ts` 注册业务连接工具；`transports/mcp.ts` 只注册通用控制工具。`host/main.ts` 装配两者，并提供系统加密、窗口与 IPC 权限。新业务接入可在自己的目录中实现协议、配置与界面，在产品装配入口接入；无需修改执行核心。
+### 配置与入口
+
+`transports/mcp.ts` 只注册动作与回执工具。`host/main.ts` 装配桌面和对话两个扩展。面板 IPC 与 MCP 使用相同的应用服务，避免在传输层复制配置或拼接窗口事件。
+
+- `contracts/desktop.ts` 保存桌面变更契约。`application/desktop-settings.ts` 校验同一补丁的所有字段，分存储原子替换，后续写入失败时尝试恢复前面的修改。该补偿机制不承诺断电时跨文件事务。大小、声音和行为变更保持模型版本，切换模型时重新激活。
+- `host/desktop-operations.ts` 与 `host/appearance.ts` 承接窗口、模型库、文件选择与更新。`integrations/desktop/` 只暴露允许的操作，模型来源用编号，避免发送目录路径。需要本机确认的操作在用户选择后重新核对目标与取消信号。
+- `integrations/anelf/connection.ts` 统一对话配置和连接，`integrations/anelf/mcp.ts` 负责参数和工具说明。目标变化清理旧对话并重置共享选择。频道业务以外的代码无需理解会话和技能协议。
+- `application/mcp-access.ts` 管理授权。随机值按用途与本机控制凭据生成独立专用地址。持久化成功后才允许新连接。`host/mcp-access.ts` 提供网卡、证书、存储与剪贴板。`transports/http.ts` 为局域网单独构造仅含 MCP 的路由。`transports/mcp-http.ts` 按入口隔离会话，先认证再解析请求体，撤销时清理进行中的调用。
+- 桌面设置、频道、接入权限各自携带修订号。读状态不会修改修订号。模型版本、对话标识和 MCP 会话 ID 的生命周期各自独立。面板更改同步到工具，同一目标上未提交的编辑遇到冲突时应让用户决定。
 
 ### 回执持久化与面板更新
 

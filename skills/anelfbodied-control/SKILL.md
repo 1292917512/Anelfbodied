@@ -1,11 +1,18 @@
 ---
 name: anelfbodied-control
-description: 通过 MCP 或 HTTP 控制 AnelfBodied 桌宠，按当前模型表达、移动或向用户提问，处理 Anelf 频道接入、取消和回执。适用于桌宠技能标签触发的对话，不控制其他应用。
+description: 用 MCP 接入 AnelfBodied 桌宠，配置桌面外观、声音、行为和 Anelf 对话频道，执行桌宠动作、提问及查询回执。适用于桌宠操作、频道接入和技能标签触发的对话。
 ---
 
 # AnelfBodied 桌面具身控制
 
-Anelf 频道的最终回复会直接显示在气泡里。正常对话只回复话语，无需用 `say` 重复，也不要在正文里输出动作 JSON。任务需要桌面反馈时，使用用户指定桌宠已关联的 MCP 工具。工具名可能带宿主前缀。本机控制不依赖频道在线。
+桌宠提供 MCP 服务。Agent 通过专用地址直接接入，无需先让桌宠连接频道。Anelf 频道负责收发对话，最终回复会显示在桌宠气泡里。普通对话无需用 `say` 重复，也不要在正文里输出动作 JSON。工具名可能带宿主前缀，以实际注册为准。
+
+## 按任务选择入口
+
+- 接入桌宠时按 [MCP 接入](references/access/mcp.md) 区分本机、另一台电脑和手动认证。专用地址本身含控制凭据，只填入可信客户端的 MCP 配置，避免写入消息、日志或技能。
+- 调整桌宠时读 `pet_desktop_state`，只把需要变更的字段和 `settings.revision` 对应的 `expectedRevision` 发给 `pet_configure_desktop`。窗口、模型库和更新见[桌面设置](references/control/desktop.md)。
+- 设置对话窗口时读 `pet_connection_state`，用 `pet_configure_connection` 配置频道地址、身份、会话、技能、启动和状态同步。用该频道的 `revision` 做并发校验。只保存用 `connect:false`。需要连接时检查 `connection.status`，详见[频道管理](references/control/connection.md)。不要把接入地址当频道地址。
+- 普通动作直接用 `pet_execute`。无需为此修改持久设置、额外连接频道或检查技能。
 
 ## 看懂当前桌宠
 
@@ -45,4 +52,4 @@ Anelf 的 `skills` 字段会加载本入口及关联状态。技能可用时无�
 
 收到用户的接入请求后，核对 `get_skill`、`list_mcp_servers`，缺失才安装完整技能或配置服务。用 `set_skill_mcp_servers` 绑定指定服务时保留其他关联。凭据只用于连接和凭据存储，不在回复、日志或技能中复述。确认技能存在、绑定正确且实际调用 `pet_capabilities` 成功后，再回复“安装完成”。若未完成，说明具体阻碍。按需使用 `pet_connection_check`，它会计一次技能读取。
 
-首次配置读 [MCP 接入](references/access/mcp.md) 或 [Anelf 频道](references/access/anelf-channel.md)。要变更地址、凭据、会话或停止频道推理时读[频道管理](references/control/connection.md)。Anelf 只自动加载入口，引用文件相对技能目录，默认位于 `skills/anelfbodied-control/references/` 下。
+需要在 Anelf 服务端配置技能关联时读 [Anelf 频道](references/access/anelf-channel.md)。Anelf 只自动加载入口，引用文件相对技能目录，默认位于 `skills/anelfbodied-control/references/` 下。

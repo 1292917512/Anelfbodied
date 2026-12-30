@@ -2768,10 +2768,18 @@ for (const [index, scheme] of ['HTTP', 'HTTPS'].entries()) {
       token: string;
     };
     const fixtureDirectory = dirname(process.env.ANELF_FIXTURE!);
-    await writeFile(join(fixtureDirectory, 'desktop.json'), JSON.stringify(connection));
     await openSettings();
     if (index === 0) {
-      const client = await connectMcp();
+      await app.evaluate(({ clipboard }) => {
+        clipboard.writeText = async (value) => {
+          Reflect.set(globalThis, 'fixtureAddress', value);
+        };
+      });
+      await panel.evaluate(() => window.embodied.mcpAccess({ action: 'copy_local' }));
+      const directUrl = await app.evaluate(() => String(Reflect.get(globalThis, 'fixtureAddress')));
+      await writeFile(join(fixtureDirectory, 'desktop.json'), JSON.stringify({ directUrl }));
+      const client = new Client({ name: 'agent-first', version: '1' });
+      await client.connect(new StreamableHTTPClientTransport(new URL(directUrl)));
       try {
         const configured = await client.callTool({
           name: 'pet_configure_connection',
@@ -2784,6 +2792,7 @@ for (const [index, scheme] of ['HTTP', 'HTTPS'].entries()) {
         await client.close();
       }
     } else {
+      await writeFile(join(fixtureDirectory, 'desktop.json'), JSON.stringify(connection));
       await panel.getByLabel('频道地址').fill(fixture.urls[index]!);
       await panel.getByLabel('API Token', { exact: true }).fill(fixture.token);
     }
@@ -2810,10 +2819,15 @@ for (const [index, scheme] of ['HTTP', 'HTTPS'].entries()) {
     );
     expect(evidence).toMatchObject({
       message: '[skill:anelfbodied-control]\n请向我提问',
+      direct: index === 0,
       skill: 'anelfbodied-control',
       mcp: 'fixture-desktop',
       context_status: 'ready',
       receipt: { status: 'completed', results: [{ outcome: 'completed', answer: '继续' }] },
+    });
+    expect((await panel.evaluate(() => window.embodied.snapshot())).sound).toMatchObject({
+      volume: 39,
+      muted: true,
     });
   });
 }

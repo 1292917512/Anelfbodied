@@ -4,7 +4,7 @@ Anelf 频道负责对话，关联 MCP 负责动作和执行回执。一次任务
 
 ## 技能选择
 
-在目标 Anelf 服务安装整个 `anelfbodied-control` 文件夹，并在桌宠频道设置中填写该服务实际存在的技能名称。桌宠发送 `/api/chat` 时，`message` 是原始话语，另传 `skills: ["anelfbodied-control"]`。Anelf 将该字段转为内部技能标签，再加载 `SKILL.md` 正文与技能关联的 MCP 状态。不要手动在消息里重复拼接 `[skill:...]` 或操作提示。
+在目标 Anelf 服务安装整个 `anelfbodied-control` 文件夹，通过 `pet_configure_connection` 的 `skillName` 或面板填写该服务实际存在的技能名称。桌宠发送 `/api/chat` 时，`message` 是原始话语，另传 `skills: ["anelfbodied-control"]`。Anelf 将该字段转为内部技能标签，再加载 `SKILL.md` 正文与技能关联的 MCP 状态。不要手动在消息里重复拼接 `[skill:...]` 或操作提示。
 
 技能名称未填写或仅含空白时，普通聊天使用默认的 `skills: ["anelfbodied-control"]`，手动接入说明也使用同一个默认名称。客户端不上传文件，也不安装服务端技能；频道连接成功不证明 Skill 已存在或 MCP 已就绪。服务端只自动展开入口正文，引用文件由 Agent 按需读取。
 
@@ -21,20 +21,20 @@ Anelf 频道负责对话，关联 MCP 负责动作和执行回执。一次任务
 
 用户可在频道设置中点击“让 AI 安装技能”。这是一条独立的接入请求，连接、启动和断线重连都不会自动发送。请求不带 `skills` 字段，避免尚未安装的技能被提前选中；后续普通聊天按已填写的名称传递该字段，留空使用默认技能。
 
-说明提供默认技能的官方入口、完整目录链接及桌宠 MCP 地址。默认不含控制 Token。优先复用已有连接。若缺少凭据，请提示用户通过桌宠的“复制 MCP 配置”交给受信任的客户端。只有用户明确选择本次附带 Token 时，安装请求才会含控制凭据。先用 `get_skill` 检查，缺失时安装完整目录并保留 `references/` 和 `agents/`。已有版本不覆盖。缺少自定义技能时请核对其来源。
+说明提供默认技能的官方入口、完整目录链接及桌宠 MCP 地址。默认不含控制 Token。优先复用已有连接。缺少配置时，请用户在「MCP 接入」中选择本机或另一台电脑的专用地址，并直接填入受信任的客户端。只有用户明确选择本次附带 Token 时，安装请求才会含控制凭据。先用 `get_skill` 检查，缺失时安装完整目录并保留 `references/` 和 `agents/`。已有版本不覆盖。缺少自定义技能时请核对其来源。
 
 安装后用下面的 MCP 管理与技能绑定工具完成接入。接收到配置不等于安装、绑定或连接已成功；用真实工具结果确认，只回复普通话语，不复述 Token。用户手动发送的配置会进入该 Anelf 的会话记录。
 
 ## 服务端绑定
 
-1. 用 `list_mcp_servers` 和 `get_mcp_server_config(server_name=实际服务名)` 核对目标。缺失且已获授权时，使用 `add_mcp_server`，传入 `name`、`transport="streamable_http"`、`url`、`headers`、`call_timeout=330`。这个工具的 `headers` 参数要求把请求头对象编码成 JSON 字符串。凭据只保存到 MCP 配置。不要覆盖同名的其他服务。
+1. 用 `list_mcp_servers` 和 `get_mcp_server_config(server_name=实际服务名)` 核对目标。缺失且已获授权时，使用 `add_mcp_server`，传入 `name`、`transport="streamable_http"`、`url`、`headers`、`call_timeout=330`。使用专用地址时可省略认证头。手动配置的 `headers` 需把请求头对象编码成 JSON 字符串。凭据只保存到 MCP 配置。不要覆盖同名的其他服务。
 2. 用 `list_mcp_servers` 查询实际服务名，确认它对应用户指定的桌宠，再调用 `set_skill_mcp_servers(name="anelfbodied-control", server_names=[实际服务名])`。列表会替换该技能原有的完整关联，已有其他关联时一并保留；空列表表示清除。
 3. 关联存于 Anelf 的技能账本，不是 `SKILL.md` frontmatter 字段，也不会自动连接 MCP。任务执行时根据技能附带的状态，按需调用 `connect_mcp_server`，并通过 `activate_tool_group(group="mcp:实际服务名")` 激活工具组。
 4. 首次调用读取 `pet_capabilities`，随后按本次任务使用 `pet_execute`、`pet_state` 和 `pet_cancel`。工具名可能带宿主前缀，以实际注册工具为准。
 
 用户可用桌宠的“检查接入”核对选定技能及其工具组。已认证的 Agent 在用户明确要求排查时也可调用 `pet_connection_check`。它经 Anelf SDK 读取一次 `get_skill`，找到唯一包含四个工具的已连接分组后，经该分组调用 `pet_capabilities`，比对本机模型版本。检查不安装、不绑定、不激活工具。该读取计入技能使用次数，可能需要审批。服务未开放 SDK 或审批被拒绝时不可推断技能缺失。
 
-桌宠 MCP 默认只监听本机回环地址。远端 Anelf 不能直接访问用户电脑的 `127.0.0.1`；需要事先配置可达且受认证保护的连接方式。技能关联本身不建立隧道，也不改变监听范围。无法访问时说明原因，不猜测 Token 或把频道回复改成控制协议。
+Agent 可以在桌宠尚未连接频道时直接使用 MCP。另一台电脑请使用“连接设置 → MCP 接入 → 另一台电脑”生成的专用地址，见 [MCP 接入](mcp.md)。专用地址不加额外认证头，原本机手动配置使用配套的 Bearer 请求头。授权地址只用于客户端配置。技能关联本身不会开启网络监听。
 
 ## 话语、动作和回执
 

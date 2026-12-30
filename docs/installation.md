@@ -15,6 +15,9 @@ AnelfBodied/
   installation.ini           安装目录身份标记
   data/
     settings.json            频道设置与加密凭据
+    mcp-access.json          专用地址授权随机值、局域网偏好
+    sound.json               静音状态和上次音量
+    placement.json           手动位置与屏幕
     appearance.json          皮肤和缩放偏好
     behaviors.json           按皮肤隔离的行为覆盖
     model-library.json       只读模型库来源
@@ -28,6 +31,8 @@ AnelfBodied/
     crashes/                 异常转储
     updates/                 一份更新包、校验信息与临时下载
 ```
+
+本机手动认证配置与专用地址使用独立入口。`control-token` 和 `connection.json` 含本机控制凭据，请妥善保管整个数据目录。启用过局域网时重启后会尝试恢复原地址，建议在更换设备或共享电脑前先停用。[接入与撤销说明](mcp-connection.md)。
 
 Electron 还可能在 `data/` 中保存自己的本地状态文件。安装器使用当前用户模式，不要求管理员权限；请选择当前用户可写的目录。运行目录不可写时明确报错，不切换到 AppData。安装与卸载过程中操作系统会使用临时文件；快捷方式和卸载注册项属于 Windows 的正常集成，卸载时会移除。
 

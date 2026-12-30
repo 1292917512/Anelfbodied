@@ -1,6 +1,6 @@
 # AnelfBodied
 
-独立的桌面具身客户端。AI 负责思考，客户端负责表达、移动、交互与真实执行回执。支持 PNG、序列帧、Live2D Cubism 3+；MCP 与 HTTP 消息协议共用执行核心，Anelf 频道作为独立业务接入。
+AnelfBodied 是独立运行的桌面伙伴，支持 PNG、序列帧和 Live2D Cubism 3+。Agent 通过 MCP 管理桌宠、调整桌面配置和设置对话连接。Anelf 频道负责收发对话。
 
 [下载 Windows x64 最新版](https://github.com/1292917512/Anelfbodied/releases/latest) · [安装与升级](docs/installation.md) · [官网](https://anelf.cn)
 
@@ -31,19 +31,27 @@
 
 ## 接入 AI
 
-在连接页填写 Anelf 的 **HTTP API 频道**地址和凭据。会话标识、技能名称等位于“更多选项”。切换面板会保留未保存的连接草稿，控制凭据会重新隐藏。WebUI 登录信息无法用于频道认证。
+在「连接 → MCP 接入」获取 **一条专用地址**，把完整地址填到可信 Agent 客户端的 Streamable HTTP 配置。无需额外请求头，也无需先连接 Anelf。
 
-普通消息传递话语，动作通过关联的 MCP 工具执行。连接后点击“检查接入”，可核对技能、MCP 绑定、本机模型和当前会话的工具状态。默认技能为 `anelfbodied-control`。如需安装，点“让 AI 安装技能”。请求默认不含控制 Token，启动和重连均不会自动发送。
+- **同一台电脑**点击「复制本机接入地址」。
+- **另一台电脑**展开「另一台电脑」，选择内网或 VPN 地址、端口及可选的来源限制，确认后开启并复制。局域网默认关闭。HTTP 为明文，只用于可信网络或加密 VPN。[网络范围、HTTPS 和撤销方法](docs/mcp-connection.md#网络范围)。
+- **专用地址拥有控制权限**，不要发到聊天或公开分享。两个入口可独立撤销。已有的本机请求头配置仍可在「本机手动配置」中使用。
+
+Agent 用 `pet_desktop_state` 和 `pet_configure_desktop` 读写形象、大小、声音和行为。用 `pet_connection_state` 和 `pet_configure_connection` 设置对话窗口的 HTTP API 频道、凭据、身份、会话、技能和启动偏好。频道离线时仍可管理桌宠。[全部桌面操作与示例](docs/mcp-connection.md)。
+
+需要手动设置聊天时，打开「连接 → Anelf 对话频道」填写 HTTP API 频道的地址和凭据。会话标识、技能名称等位于「更多选项」。切换面板会保留未保存的连接草稿，控制凭据会重新隐藏。
+
+普通消息传递话语，动作通过关联的 MCP 工具执行。需要排查时点击“检查接入”，可核对技能、MCP 绑定、本机模型和当前会话的工具状态。默认技能为 `anelfbodied-control`。如需安装，点“让 AI 安装技能”。请求默认不含控制 Token，启动和重连均不会自动发送。
 
 Agent 用 `pet_execute` 传入唯一 `id` 和 `commands` 即可一次完成反馈。`say`、`ask` 可以同时带表情，`perform` 可以带同步字幕。需要固定截止时间时可使用 `pet_capabilities` 的 `batchTemplate`。发生断线时先用原始编号查询回执。多个批次共用任务标识时，可用 `pet_state({"session":"work","limit":5,"compact":true})` 查看该任务最近五批的进度。需要回答正文时再按批次号查询。
 
-MCP 地址默认 `http://127.0.0.1:46187/mcp`。默认端口被占用时会临时选择空闲端口，请以面板显示的地址为准。在“MCP / 消息协议”中复制配置；连接详情包含本机控制 Token。指定模型动作前，用 `pet_capabilities` 查询名称和版本。支持按名称、类别和声音筛选及分页；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
+指定模型动作前，用 `pet_capabilities` 查询名称和版本。支持按名称、类别和声音筛选及分页；`pet_cancel` 取消，`pet_state` 查询回执。所有入口使用同一份去重、队列与取消规则。
 
-想让 Agent 在处理消息时了解当前桌宠，可在“连接设置 → Anelf 频道”勾选“向 Agent 同步桌宠状态”并保存。该功能默认关闭，建议使用独立会话。同步不会额外发送聊天或触发模型回复。
+想让 Agent 在处理消息时了解当前桌宠，可在“连接设置 → Anelf 对话频道”勾选“向 Agent 同步桌宠状态”并保存。该功能默认关闭，建议使用独立会话。同步不会额外发送聊天或触发模型回复。
 
 - [频道、技能与 MCP 接入](docs/channels.md)
 - [控制协议与回执](docs/protocol.md)
-- [Agent 管理频道配置](docs/mcp-connection.md)
+- [用 MCP 设置桌宠和对话窗口](docs/mcp-connection.md)
 - [AI 操作 Skill](skills/anelfbodied-control/SKILL.md)
 
 ## 本地开发
@@ -62,9 +70,10 @@ pnpm test:e2e
 ## 模块与扩展
 
 ```text
-通用 HTTP / MCP ──────────┐
-Anelf 业务接入 ───────────┤
-                         ↓ ControlService
+桌面面板 / MCP ──→ 桌面设置、接入授权和频道配置
+Anelf 对话频道 ───→ 对话记录与文字气泡
+
+HTTP / MCP 动作 ──→ ControlService
                  执行核心 / 取消 / 回执
                          ↓ ActionDriver
                  前端呈现与模型生命周期
@@ -75,7 +84,8 @@ Anelf 业务接入 ───────────┤
 ```
 
 - **核心**：`protocol/`、`runtime/`、`model/`、`behavior/`；不引用具体业务、桌面平台或模型组件。
-- **业务接入**：`integrations/anelf/` 集中保存 HTTP/SSE、配置、技能引导、界面及 MCP 扩展工具。
+- **桌面设置**由 `application/` 统一校验和保存，`integrations/desktop/` 将管理能力提供给 MCP。
+- **对话接入**由 `integrations/anelf/` 集中保存 HTTP/SSE、配置、技能引导、界面及 MCP 扩展工具。
 - **模型组件**：`components/<type>/` 集中实现加载、渲染及资源来源。
 - **行为组件**：`behaviors/<preset>/` 集中定义触发条件、优先级、说明与反馈。
 - **装配与平台**：`composition/` 注册组件；`host/` 处理 Electron、IPC 授权和生命周期。

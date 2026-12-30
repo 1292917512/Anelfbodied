@@ -105,8 +105,11 @@ async def run(target):
             assert not channel.contexts.get(scope).skills
             desktop = json.loads((target / "desktop.json").read_text(encoding="utf-8"))
             server_name = "fixture-desktop"
-            config = {"url": desktop["url"] + "/mcp", "headers": {"Authorization": "Bearer " + desktop["token"]},
-                      "transport": "streamable_http", "enabled": True, "call_timeout": 35}
+            config = {"transport": "streamable_http", "enabled": True, "call_timeout": 35}
+            if "directUrl" in desktop:
+                config["url"] = desktop["directUrl"]
+            else:
+                config.update(url=desktop["url"] + "/mcp", headers={"Authorization": "Bearer " + desktop["token"]})
             config_file = Path(ConfigPaths.MCP_SERVERS)
             config_file.parent.mkdir(parents=True, exist_ok=True)
             config_file.write_text(json.dumps({"mcpServers": {server_name: config}}), encoding="utf-8")
@@ -121,6 +124,12 @@ async def run(target):
             tool_activation.activate(f"mcp:{server_name}", scope=scope)
             state = skill_mcp_snapshot(scope)[server_name]
             assert state.connected and state.activation == "active"
+            desktop_state = json.loads(await bridge.call_server_tool(server_name, "pet_desktop_state", {}))
+            assert desktop_state["pet"]["visible"]
+            preferences = json.loads(await bridge.call_server_tool(server_name, "pet_configure_desktop", {
+                "expectedRevision": desktop_state["settings"]["revision"], "muted": True, "volume": 39,
+            }))
+            assert preferences["settings"]["muted"] and preferences["settings"]["volume"] == 39
             capabilities = json.loads(await bridge.call_server_tool(server_name, "pet_capabilities", {}))
             assert capabilities["protocol"] == "desktop-pet/1"
             assert pet["model"]["revision"] == capabilities["model"]["revision"]
@@ -132,7 +141,7 @@ async def run(target):
             scheme = "https" if channel.config.ssl_certfile else "http"
             (target / f"evidence-{scheme}.json").write_text(json.dumps({"message": message.content,
                 "skill": store.get("anelfbodied-control").name, "mcp": server_name, "receipt": receipt,
-                "context_status": pet["model"]["status"]}), encoding="utf-8")
+                "context_status": pet["model"]["status"], "direct": "directUrl" in desktop}), encoding="utf-8")
             await channel.send_text(message.sender.user_id, "回执已收到：" + receipt["results"][0]["answer"], session_id=message.session_id)
         except Exception:
             error = True
