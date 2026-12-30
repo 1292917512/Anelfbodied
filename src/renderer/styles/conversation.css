@@ -339,7 +339,7 @@
 .conversation-compose textarea {
   field-sizing: content;
   min-height: 26px;
-  max-height: min(22vh, 8lh);
+  max-height: round(down, min(22vh, 8lh), 1lh);
   display: block;
   background: transparent;
   font-size: 14px;
@@ -351,14 +351,44 @@
   resize: none;
   scrollbar-width: thin;
 }
+.conversation-compose[data-expanded='true'] textarea {
+  field-sizing: fixed;
+  height: round(down, min(44vh, 16lh), 1lh);
+  max-height: none;
+}
+.conversation:has(.conversation-compose[data-expanded='true']) .chat-empty {
+  padding-block: 4px;
+  text-align: left;
+  flex-direction: row;
+}
+.conversation:has(.conversation-compose[data-expanded='true'])
+  .chat-empty
+  :is(strong, .empty-icon) {
+  display: none;
+}
+.conversation:has(.conversation-compose[data-expanded='true']) .chat-empty button {
+  margin: 0;
+  white-space: nowrap;
+}
+.floating-shell:has(.pending-question, .conversation-error, .alert)
+  .conversation-compose[data-expanded='true']
+  textarea {
+  max-height: round(down, 30vh, 1lh);
+}
 .compose-actions {
   justify-content: space-between;
   gap: 6px;
   margin-top: 3px;
 }
 .compose-actions small {
+  margin-right: auto;
   font-size: 11px;
   color: var(--muted);
+}
+.compose-actions .expand-compose {
+  width: auto;
+  padding: 4px 8px;
+  white-space: nowrap;
 }
 .compose-actions button {
   width: 32px;

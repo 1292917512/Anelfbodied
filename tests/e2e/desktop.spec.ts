@@ -3562,6 +3562,60 @@ test('short code replies in the pet bubble open their exact source without chang
   });
 });
 
+test('long drafts expand without moving a selection or losing the last line after resize', async () => {
+  await openSettings();
+  const resize = (height: number) =>
+    app.evaluate(({ BrowserWindow }, h) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => !w.webContents.getURL().includes('view=pet'))!
+        .setSize(360, h);
+    }, height);
+  await resize(650);
+  await panel.keyboard.press('Control+1');
+  const draft = panel.getByLabel('输入消息');
+  const value = Array.from({ length: 24 }, (_, i) => '需要核对的第 ' + (i + 1) + ' 行').join('\n');
+  await draft.fill(value);
+  await draft.press('Control+End');
+  const gap = () =>
+    draft.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await expect.poll(gap).toBeLessThan(2);
+  const tallHeight = await draft.evaluate((node) => node.clientHeight);
+  await resize(460);
+  await expect.poll(() => draft.evaluate((node) => node.clientHeight)).toBeLessThan(tallHeight);
+  await expect.poll(gap).toBeLessThan(2);
+  const initial = (await draft.boundingBox())!.height;
+  await draft.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(5, 12));
+  const selected = () =>
+    draft.evaluate((node) => {
+      const field = node as HTMLTextAreaElement;
+      return [field.selectionStart, field.selectionEnd];
+    });
+  await panel.getByRole('button', { name: '展开编辑' }).click();
+  await expect(draft).toBeFocused();
+  await expect.poll(selected).toEqual([5, 12]);
+  expect((await draft.boundingBox())!.height).toBeGreaterThan(initial * 1.5);
+  const collapse = panel.getByRole('button', { name: '收起编辑' });
+  await expect(collapse).toBeInViewport({ ratio: 1 });
+  await draft.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(collapse).toBeVisible();
+  await draft.press('Escape');
+  await expect(collapse).toHaveCount(0);
+  await expect(draft).toHaveValue(value);
+  expect(await selected()).toEqual([5, 12]);
+  await draft.press('Control+End');
+  await draft.evaluate(async (node) => {
+    node.scrollTop = 23;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+  await resize(580);
+  await expect.poll(() => draft.evaluate((node) => node.clientHeight)).toBeGreaterThan(initial);
+  await expect.poll(() => draft.evaluate((node) => Math.abs(node.scrollTop - 23))).toBeLessThan(1);
+  await draft.fill('短消息');
+  await expect(panel.getByRole('button', { name: '展开编辑' })).toHaveCount(0);
+});
+
 test('panel composes, searches, copies and stops only the current channel reply', async () => {
   let live: ServerResponse | undefined;
   const messages: string[] = [];

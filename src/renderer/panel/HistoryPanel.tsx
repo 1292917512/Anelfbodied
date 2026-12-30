@@ -44,6 +44,7 @@ export function HistoryPanel({
   const [draft, setDraft] = useState(connection.draft);
   const composer = useMessageComposer(snapshot.conversationKey, active && snapshot.visible);
   const { text } = composer;
+  const [expanded, setExpanded] = useState(false);
   const [posting, setPosting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -60,6 +61,7 @@ export function HistoryPanel({
   const lastTop = useRef(0);
   const anchor = useRef<ReturnType<typeof readingAnchor>>(undefined);
   const pending = useRef(false);
+  const draftScroll = useRef({ end: true, top: 0 });
   const needle = useMemo(() => messagePattern(search.trim()), [search]);
   const lines = useMemo(
     () => (active && needle ? messages.filter((line) => needle.test(line.text)) : messages),
@@ -121,6 +123,26 @@ export function HistoryPanel({
     const timer = setTimeout(() => setLocated(undefined), 2200);
     return () => clearTimeout(timer);
   }, [located]);
+  useLayoutEffect(() => {
+    if (!text) {
+      setExpanded(false);
+      draftScroll.current = { end: true, top: 0 };
+    }
+  }, [text]);
+  useLayoutEffect(() => {
+    const editor = input.current;
+    if (!active || !editor) return;
+    const resize = new ResizeObserver(() => {
+      // Retain the last line across window resizes without disturbing a reader
+      // who has scrolled back or selected an earlier part of a long draft.
+      if (draftScroll.current.end && editor.selectionStart === editor.value.length) {
+        editor.scrollTop = editor.scrollHeight;
+        draftScroll.current.top = editor.scrollTop;
+      }
+    });
+    resize.observe(editor);
+    return () => resize.disconnect();
+  }, [active]);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -128,6 +150,7 @@ export function HistoryPanel({
       if (e.target instanceof Element && e.target.closest('dialog')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
+        setExpanded(false);
         setSearching(true);
         find.current?.select();
       }
@@ -205,9 +228,18 @@ export function HistoryPanel({
     <main
       className="conversation"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && searching && !e.nativeEvent.isComposing) {
+        if (
+          e.key === 'Escape' &&
+          !e.nativeEvent.isComposing &&
+          e.keyCode !== 229 &&
+          (searching || expanded)
+        ) {
           e.preventDefault();
-          dismissSearch();
+          if (searching) dismissSearch();
+          else {
+            setExpanded(false);
+            input.current?.focus({ preventScroll: true });
+          }
         }
       }}
     >
@@ -276,7 +308,10 @@ export function HistoryPanel({
                 title="搜索 · Ctrl+F"
                 aria-label="搜索对话"
                 aria-keyshortcuts="Control+F"
-                onClick={() => setSearching(true)}
+                onClick={() => {
+                  setExpanded(false);
+                  setSearching(true);
+                }}
               >
                 <Icon name="search" />
               </button>
@@ -369,6 +404,7 @@ export function HistoryPanel({
         )}
         <form
           className="conversation-compose"
+          data-expanded={expanded}
           onSubmit={(event) => {
             event.preventDefault();
             send();
@@ -376,12 +412,22 @@ export function HistoryPanel({
         >
           <textarea
             rows={1}
+            dir="auto"
+            id="message-draft"
             maxLength={16000}
             ref={input}
             aria-label="输入消息"
             value={text}
             placeholder={online ? (busy ? '可以先写下一条…' : '说点什么…') : '连接后即可发送'}
             onChange={(event) => composer.change(event.target.value)}
+            onScroll={(event) => {
+              const node = event.currentTarget;
+              // Chromium can stop a few CSS pixels short of the scroll limit at Ctrl+End.
+              const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 8;
+              const scrolled = draftScroll.current;
+              if (atEnd || node.scrollTop < scrolled.top) scrolled.end = atEnd;
+              scrolled.top = node.scrollTop;
+            }}
             onBlur={composer.flush}
             onKeyDown={(event) => submitOnEnter(event, send)}
           />
@@ -389,6 +435,21 @@ export function HistoryPanel({
             <small>
               {text.length >= 15000 ? text.length + ' / 16000' : 'Enter 发送 · Shift+Enter 换行'}
             </small>
+            {(expanded || text.includes('\n') || text.length > 72) && (
+              <button
+                type="button"
+                className="text-button expand-compose"
+                aria-expanded={expanded}
+                aria-controls="message-draft"
+                title={expanded ? '收起编辑区 · Esc' : '展开编辑区'}
+                onClick={() => {
+                  setExpanded((value) => !value);
+                  input.current?.focus({ preventScroll: true });
+                }}
+              >
+                {expanded ? '收起编辑' : '展开编辑'}
+              </button>
+            )}
             {busy ? (
               <button
                 type="button"

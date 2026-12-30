@@ -74,7 +74,7 @@ export const Message = memo(function Message({
             onClick={() => locate(id)}
             title={selected ? '查看前后文 · Enter' : '查看前后文'}
           >
-            定位原文
+            查看前后文
           </button>
         )}
         {available && (
