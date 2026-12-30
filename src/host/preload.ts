@@ -45,8 +45,8 @@ const bridge: DesktopBridge = {
   receiptResults: (rowId) => ipcRenderer.invoke('app:receipt-results', rowId),
   copyReceipt: (rowId, answerIndex) =>
     ipcRenderer.invoke('app:copy-receipt', { rowId, answerIndex }),
-  copyMessage: (id, expectedRevision) =>
-    ipcRenderer.invoke('app:copy-message', { id, expectedRevision }),
+  copyMessage: (id, expectedRevision, codePart) =>
+    ipcRenderer.invoke('app:copy-message', { id, expectedRevision, codePart }),
   onDraft: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, draft: string) => callback(draft);
     ipcRenderer.on('app:draft', handler);

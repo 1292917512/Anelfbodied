@@ -107,7 +107,7 @@ export interface DesktopBridge {
   cancelBatch(id: string, session: string): Promise<void>;
   receiptResults(rowId: number): Promise<ActionResult[]>;
   copyReceipt(rowId: number, answerIndex?: number): Promise<void>;
-  copyMessage(id: string, expectedRevision: string): Promise<void>;
+  copyMessage(id: string, expectedRevision: string, codePart?: number): Promise<void>;
   onDraft(callback: (draft: string) => void): () => void;
   sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;
   stop(): Promise<void>;

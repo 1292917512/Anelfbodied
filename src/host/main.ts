@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { Controller } from '../runtime/controller';
 import type { Receipt } from '../protocol/schema';
 import { Journal } from '../runtime/journal';
+import { replyParts } from '../shared/reply-text';
 import { startServer } from '../transports/http';
 import { AnelfClient } from '../integrations/anelf/client';
 import { Settings } from '../integrations/anelf/settings';
@@ -294,13 +295,22 @@ async function start(): Promise<void> {
     return anelf.retryContext();
   });
   handle('app:copy-message', (input) => {
-    const { id, expectedRevision } = z
-      .object({ id: z.string(), expectedRevision: z.string() })
+    const { id, expectedRevision, codePart } = z
+      .object({
+        id: z.string(),
+        expectedRevision: z.string(),
+        codePart: z.number().int().nonnegative().optional(),
+      })
       .strict()
       .parse(input);
     checkTarget(expectedRevision);
     const line = anelf.snapshot().messages.find((message) => message.id === id);
     if (!line) throw new Error('这条消息已不在当前对话中');
+    if (codePart !== undefined) {
+      const part = line.role === 'assistant' && replyParts(line.text)?.[codePart];
+      if (!part || part.kind !== 'code') throw new Error('找不到这段代码，请重新选择');
+      return clipboard.writeText(part.text);
+    }
     return clipboard.writeText(line.text);
   });
   handle(

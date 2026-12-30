@@ -3295,6 +3295,102 @@ test('keeps drafts on preflight cancellation and edits during delayed acceptance
   }
 });
 
+async function withChatHistory(
+  messages: { role: string; content: string }[],
+  testBody: (emit: (data: object) => void) => Promise<void>,
+) {
+  let stream: ServerResponse | undefined;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/chat/stream') {
+      stream = res;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(':connected\n\n');
+    } else if (url.pathname === '/api/sessions/history') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ messages: messages.map((line, i) => ({ ...line, id: i + 1 })) }));
+    } else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Missing port');
+    await openSettings();
+    await panel.evaluate(
+      (baseUrl) => window.embodied.configure({ baseUrl }),
+      'http://127.0.0.1:' + addr.port,
+    );
+    await panel.keyboard.press('Control+1');
+    await expect(panel.locator('.history-view .message')).toHaveCount(messages.length);
+    await testBody((data) => stream!.write('data: ' + JSON.stringify(data) + '\n\n'));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+test('renders text-only replies, searches source markup and copies an exact code block', async () => {
+  const code =
+    'const names = ["小满", "星河"]\r\nfor (const name of names) {\r\n  console.log(name)\r\n}';
+  const reply = [
+    '## 打个招呼',
+    '先用 **循环** 遍历 `names`，再输出名字。',
+    '```js',
+    code,
+    '```',
+    '一行一个，缩进会保留。',
+  ].join('\r\n');
+  await withChatHistory(
+    [
+      { role: 'user', content: '**示例**里的代码能单独复制吗？' },
+      {
+        role: 'assistant',
+        content:
+          '<img src="bad"> [图像](https://example.invalid)\n~~~\n' + 'x'.repeat(430) + '\n~~~',
+      },
+      { role: 'assistant', content: reply },
+    ],
+    async () => {
+      await app.evaluate(({ BrowserWindow, clipboard }) => {
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.webContents.getURL().includes('view=pet'))!
+          .setSize(360, 540);
+        clipboard.writeText = async (value) => {
+          Reflect.set(globalThis, 'replyCopy', value);
+        };
+      });
+      const copied = () => app.evaluate(() => Reflect.get(globalThis, 'replyCopy'));
+      await expect(panel.locator('.message.user p')).toContainText('**示例**');
+      await expect(panel.locator('.message img,.message a')).toHaveCount(0);
+      await expect
+        .poll(() => panel.locator('.history-scroll').evaluate((e) => e.scrollWidth - e.clientWidth))
+        .toBeLessThan(2);
+      const answer = panel.locator('.message.assistant').last();
+      await expect(answer.locator('pre code')).toHaveText(code);
+      await expect(answer.locator('strong').last()).toHaveText('循环');
+      await panel.screenshot({ path: 'test-results/chat-code.png' });
+      await answer.getByRole('button', { name: '复制代码' }).click();
+      await expect.poll(copied).toBe(code);
+      await answer.getByRole('button', { name: '复制消息' }).click();
+      await expect.poll(copied).toBe(reply);
+      await answer.getByRole('button', { name: '查看原文' }).click();
+      await expect(answer.locator('p')).toHaveText(reply);
+      await answer.getByRole('button', { name: '恢复排版' }).click();
+      await panel.keyboard.press('Control+f');
+      const find = panel.getByLabel('搜索当前对话');
+      await find.fill('NAMES');
+      await expect(answer.locator('mark')).toHaveCount(3);
+      await expect(answer.locator('pre mark')).toHaveCount(2);
+      await find.fill('```js');
+      await expect(answer.locator('p mark')).toHaveText('```js');
+      await find.fill('log(');
+      await find.press('Enter');
+      await expect(answer.locator('pre mark')).toBeInViewport();
+      await expect(answer.locator('pre mark')).toHaveText('log(');
+    },
+  );
+});
+
 test('panel composes, searches, copies and stops only the current channel reply', async () => {
   let live: ServerResponse | undefined;
   const messages: string[] = [];

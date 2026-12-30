@@ -1,84 +1,12 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Snapshot } from '../../contracts/client';
 import { Icon } from '../components/Icon';
 import { connectionLabels } from '../connection-state';
 import { submitOnEnter } from '../composer';
 import { useMessageComposer } from '../useMessageComposer';
+import { Message, messagePattern } from './Message';
 
 type Run = (task: () => Promise<unknown>) => void;
-
-const Message = memo(function Message({
-  id,
-  user,
-  text,
-  match,
-  selected,
-  locate,
-  revision,
-  run,
-}: {
-  id: string;
-  user: boolean;
-  text: string;
-  match: string;
-  selected: boolean;
-  locate?: (id: string) => void;
-  revision: string;
-  run: Run;
-}) {
-  const [copied, setCopied] = useState(false);
-  const offset = match ? text.toLowerCase().indexOf(match) : -1;
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1800);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <article
-      className={'message ' + (user ? 'user' : 'assistant')}
-      aria-current={selected || undefined}
-    >
-      <header>
-        <small>{user ? '你' : '伙伴'}</small>
-        {locate && (
-          <button
-            type="button"
-            className="locate-message text-button"
-            onClick={() => locate(id)}
-            title={selected ? '查看前后文 · Enter' : '查看前后文'}
-          >
-            定位原文
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button copy-line"
-          title={copied ? '已复制' : '复制消息'}
-          aria-label={copied ? '已复制' : '复制消息'}
-          onClick={() =>
-            run(async () => {
-              await window.embodied.copyMessage(id, revision);
-              setCopied(true);
-            })
-          }
-        >
-          <Icon name={copied ? 'check' : 'copy'} />
-        </button>
-      </header>
-      <p dir="auto">
-        {offset < 0 ? (
-          text
-        ) : (
-          <>
-            {text.slice(0, offset)}
-            <mark>{text.slice(offset, offset + match.length)}</mark>
-            {text.slice(offset + match.length)}
-          </>
-        )}
-      </p>
-    </article>
-  );
-});
 
 export function HistoryPanel({
   active,
@@ -103,7 +31,7 @@ export function HistoryPanel({
   const [searching, setSearching] = useState(false);
   const [search, setSearch] = useState('');
   const [hit, setHit] = useState(0);
-  const [located, setLocated] = useState<{ id: string; match: string }>();
+  const [located, setLocated] = useState<{ id: string; match?: RegExp }>();
   const jumping = useRef('');
   const lastRequest = useRef(request);
   const [away, setAway] = useState(false);
@@ -113,12 +41,9 @@ export function HistoryPanel({
   const follow = useRef(true);
   const lastTop = useRef(0);
   const pending = useRef(false);
-  const needle = search.trim().toLowerCase();
+  const needle = useMemo(() => messagePattern(search.trim()), [search]);
   const lines = useMemo(
-    () =>
-      active && needle
-        ? messages.filter((line) => line.text.toLowerCase().includes(needle))
-        : messages,
+    () => (active && needle ? messages.filter((line) => needle.test(line.text)) : messages),
     [active, messages, needle],
   );
   const current = Math.min(hit, Math.max(0, lines.length - 1));
@@ -184,7 +109,7 @@ export function HistoryPanel({
       const id = request.replyId;
       if (id && messages.some((line) => line.id === id)) {
         jumping.current = id;
-        setLocated({ id, match: '' });
+        setLocated({ id });
       } else latest();
     } else if (find.current) find.current.focus({ preventScroll: true });
     else input.current?.focus({ preventScroll: true });
@@ -340,7 +265,7 @@ export function HistoryPanel({
               id={line.id}
               user={line.role === 'user'}
               text={line.text}
-              match={needle || (located?.id === line.id ? located.match : '')}
+              match={needle || (located?.id === line.id ? located.match : undefined)}
               selected={needle ? index === current : located?.id === line.id}
               locate={needle ? locate : undefined}
               revision={settingsRevision}
