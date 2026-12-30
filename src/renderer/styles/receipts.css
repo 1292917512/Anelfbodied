@@ -4,12 +4,44 @@
   gap: 10px;
   min-height: 100%;
 }
-.receipt-filter {
-  margin-bottom: 2px;
+.receipt-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  gap: 8px 5px;
+  align-items: center;
   position: sticky;
   top: 0;
   z-index: 1;
-  box-shadow: 0 -14px 0 var(--canvas);
+  background: var(--canvas);
+  box-shadow:
+    0 -14px 0 var(--canvas),
+    0 4px 0 var(--canvas);
+}
+.receipt-tools input {
+  grid-column: 1/-1;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 11px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.receipt-tools .receipt-filter {
+  margin: 0;
+}
+.receipts {
+  --receipt-offset: 46px;
+}
+.receipts:has(.receipt-tools input) {
+  --receipt-offset: 90px;
+}
+.receipt :is(summary, button) {
+  scroll-margin-top: var(--receipt-offset);
+}
+.receipt-more {
+  font-size: 12px;
+  color: var(--green);
 }
 .receipt-filter button {
   display: flex;
@@ -47,7 +79,7 @@
 }
 .receipt-top,
 .receipt-info,
-.receipt li div,
+.receipt li > div,
 .cancel-batch {
   display: flex;
   align-items: center;
@@ -58,6 +90,18 @@
   margin-top: 9px;
   font-size: 11.5px;
   color: var(--muted);
+}
+.receipt-info > span {
+  flex-shrink: 0;
+}
+.receipt-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.receipt-id::before {
+  content: '#';
 }
 .receipt-top strong {
   color: var(--ink);
@@ -136,10 +180,10 @@
 .receipt li {
   padding: 4px 0;
 }
-.receipt li div {
+.receipt li > div {
   justify-content: space-between;
 }
-.receipt li div span:last-child {
+.receipt li > div span:last-child {
   color: var(--muted);
 }
 .receipt .result {
@@ -149,15 +193,68 @@
   padding: 7px 10px;
   border-radius: 8px;
 }
+.receipt-answer p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.receipt-answer .short-answer {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-height: 510px) {
+  .receipt-answer .short-answer {
+    -webkit-line-clamp: 3;
+  }
+  .receipts:has(.receipt-tools input) .short-answer {
+    -webkit-line-clamp: 2;
+  }
+}
+.answer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+.answer-actions button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--green);
+  padding: 4px 7px;
+  font-size: 11.5px;
+}
+.answer-actions svg {
+  width: 14px;
+  height: 14px;
+}
+.answer-actions button:nth-last-child(2) {
+  margin-right: auto;
+}
 .receipt dl {
   display: grid;
-  grid-template-columns: auto 1fr;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 12px;
   color: var(--muted);
   margin: 10px 0 0;
 }
 .receipt dd {
   margin: 0;
+}
+.receipt .batch-id {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.batch-id button {
+  flex-shrink: 0;
+  width: 25px;
+  height: 25px;
+  padding: 4px;
 }
 .receipt code {
   font:
@@ -176,7 +273,7 @@
   width: 15px;
   height: 15px;
 }
-@media (max-width: 370px) {
+@media (max-width: 400px) {
   .receipt-filter button {
     gap: 3px;
     padding-inline: 2px;
@@ -185,7 +282,7 @@
     gap: 5px;
   }
 }
-@media (max-width: 330px) {
+@media (max-width: 355px) {
   .receipt-filter small {
     display: none;
   }

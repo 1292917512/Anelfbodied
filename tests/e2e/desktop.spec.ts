@@ -1023,6 +1023,32 @@ test.beforeEach(async () => {
     if (type === 'initial-settings' && description)
       await writeFile(join(data, 'settings.json'), description);
     if (type === 'invalid-control-token') await writeFile(join(data, 'control-token'), 'broken');
+    if (type === 'long-receipt-list') {
+      const now = Date.now();
+      const records = Array.from({ length: 100 }, (_, i) => ({
+        owner: 'external',
+        hash: 'test-only',
+        expiresAt: now + 30000,
+        steps: ['emote', 'ask'],
+        receipt: {
+          protocol: PROTOCOL,
+          id: 'review-' + String(i).padStart(2, '0'),
+          session: 'task-' + i,
+          status: 'completed',
+          completed: 2,
+          total: 2,
+          results: [
+            { outcome: 'completed' },
+            { outcome: 'completed', answer: '测试回答'.repeat(150) + i },
+          ],
+          updatedAt: now - (99 - i) * 2000,
+        },
+      }));
+      await writeFile(
+        join(data, 'receipts.json'),
+        JSON.stringify({ version: 1, records, fences: {} }),
+      );
+    }
     if (type === 'initial-placement' && description)
       await writeFile(join(data, 'placement.json'), description);
   }
@@ -1450,6 +1476,83 @@ test('updates only active views and resynchronizes receipts after hiding and rel
   await expect(token).toHaveValue('');
 });
 
+test(
+  'large receipt lists fetch answers on expansion, search every row and keep the reader anchored',
+  {
+    annotation: { type: 'long-receipt-list' },
+  },
+  async () => {
+    await openSettings();
+    await app.evaluate(({ BrowserWindow, clipboard }) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => !w.webContents.getURL().includes('view=pet'))!
+        .setSize(360, 460);
+      clipboard.writeText = async (value) => {
+        Reflect.set(globalThis, 'receiptCopy', value);
+      };
+    });
+    const copied = () => app.evaluate(() => Reflect.get(globalThis, 'receiptCopy'));
+    await panel.keyboard.press('Control+2');
+    const rows = panel.locator('article.receipt');
+    await expect(rows).toHaveCount(20);
+    await expect(panel.locator('.receipt ol')).toHaveCount(0);
+    const data = await panel.evaluate(async () => (await window.embodied.snapshot()).receipts);
+    expect(data).toHaveLength(100);
+    expect(JSON.stringify(data)).not.toContain('测试回答');
+    expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await panel.getByRole('button', { name: /再显示/ }).click();
+    await expect(rows).toHaveCount(40);
+    await panel.keyboard.press('Control+f');
+    const search = panel.getByRole('searchbox', { name: '搜索回执' });
+    await expect(search).toBeFocused();
+    await search.fill('REVIEW-02');
+    await expect(rows).toHaveCount(1);
+    await search.press('Enter');
+    const answer = panel.locator('.receipt-answer p');
+    await expect(answer).toHaveText('测试回答'.repeat(150) + '2');
+    await expect(panel.getByRole('button', { name: '展开回答' })).toBeVisible();
+    await panel.screenshot({ path: 'test-results/receipt-search.png', animations: 'disabled' });
+    await panel.getByRole('button', { name: '复制回答' }).click();
+    await expect.poll(copied).toBe('测试回答'.repeat(150) + '2');
+    await panel.getByRole('button', { name: '复制批次号' }).click();
+    await expect.poll(copied).toBe('review-02');
+    await panel.getByRole('button', { name: '展开回答' }).click();
+    await expect.poll(() => answer.evaluate((p) => p.scrollHeight === p.clientHeight)).toBe(true);
+    await panel.getByRole('button', { name: '收起回答' }).click();
+    await panel.keyboard.press('Escape');
+    await expect(answer).toHaveCount(0);
+    await panel.keyboard.press('Escape');
+    await expect(search).toHaveCount(0);
+    await expect(rows).toHaveCount(20);
+    const target = rows.filter({ hasText: 'review-91' }).locator('summary');
+    await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const top = (await target.boundingBox())!.y;
+    await panel.evaluate(() => {
+      const amounts: number[] = [];
+      Reflect.set(window, 'receiptChanges', amounts);
+      window.embodied.onState((patch) => {
+        if (patch.receipts) amounts.push(patch.receipts.length);
+        if (patch.receiptUpdates) amounts.push(patch.receiptUpdates.rows.length);
+      });
+    });
+    await request(
+      '/v1/commands',
+      command('new-result', [{ action: 'emote', name: 'happy', durationMs: 200 }]),
+    );
+    await expect(rows.first()).toContainText('new-result');
+    await expect(rows.first()).toHaveAttribute('data-status', 'completed');
+    expect(Math.abs((await target.boundingBox())!.y - top)).toBeLessThan(2);
+    const amounts = await panel.evaluate(() => Reflect.get(window, 'receiptChanges') as number[]);
+    expect(amounts.length).toBeGreaterThan(0);
+    expect(amounts.every((amount) => amount === 1)).toBe(true);
+    expect(
+      (await panel.evaluate(async () => (await window.embodied.snapshot()).receipts)).at(-1)?.id,
+    ).toBe('review-01');
+  },
+);
+
 test('receipt filters explain partial progress and stop only the selected batch', async () => {
   await openSettings();
   await panel.keyboard.press('Control+2');
@@ -1470,7 +1573,7 @@ test('receipt filters explain partial progress and stop only the selected batch'
   await expect(panel.locator('.receipt[data-status=accepted]')).toHaveCount(1);
   await panel.getByRole('button', { name: /进行中/ }).click();
   await current.locator('summary').click();
-  await expect(current.getByText('progress')).toBeVisible();
+  await expect(current.locator('.batch-id code')).toHaveText('progress');
   await current.getByRole('button', { name: '停止这批动作' }).click();
   await expect(pet.getByText('第二批')).toBeVisible();
   await expect(panel.locator('.receipt')).toHaveCount(1);

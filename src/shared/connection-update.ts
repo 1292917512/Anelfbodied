@@ -1,3 +1,4 @@
+import { applyReceiptUpdate } from './receipt-update';
 import type { ChatLine, ConnectionState } from '../contracts/channel';
 import type { ConnectionUpdate, PanelUpdate, Snapshot } from '../contracts/client';
 
@@ -26,7 +27,8 @@ export function connectionUpdate(
 }
 
 export function mergePanelUpdate(previous: Snapshot, patch: PanelUpdate): Snapshot {
-  const { connection, ...fields } = patch;
+  const { connection, receiptUpdates, ...fields } = patch;
+  if (receiptUpdates) fields.receipts = applyReceiptUpdate(previous.receipts, receiptUpdates);
   if (!connection) return { ...previous, ...fields };
   const { append, messages = previous.connection.messages, ...state } = connection;
   // An event that raced the initial read may already be reflected in the snapshot.

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
+import type { ReceiptSummary } from '../protocol/presentation';
 import {
   actionSchemas,
   receiptSchema,
@@ -35,6 +36,9 @@ export class Journal {
   private readonly records = new Map<string, RecordEntry>();
   private readonly fences = new Map<string, number>();
   private readonly encoded = new WeakMap<RecordEntry, Buffer>();
+  private readonly rows = new Map<string, number>();
+  private readonly summariesByRecord = new WeakMap<RecordEntry, ReceiptSummary>();
+  private nextRow = 1;
   constructor(
     private readonly file?: string,
     private readonly now = Date.now,
@@ -75,18 +79,34 @@ export class Journal {
   list(owner?: string): Receipt[] {
     return this.latest(owner).map((record) => structuredClone(record.receipt));
   }
-  /** Presentation metadata stays local. No action payloads or private owner names leave the journal. */
-  summaries() {
-    return this.latest().map(({ owner, steps, receipt }) => ({
-      ...structuredClone(receipt),
-      steps: steps?.slice(),
-      source:
-        owner === 'external'
-          ? ('agent' as const)
-          : owner === 'preview'
-            ? ('preview' as const)
-            : ('channel' as const),
-    }));
+  /** Stable identity for a row, new summary object for each change. Never expose the private owner. */
+  summaries(): ReceiptSummary[] {
+    return this.latest().map((record) => {
+      const cached = this.summariesByRecord.get(record);
+      if (cached) return cached;
+      const { owner, steps, receipt } = record;
+      const key = recordKey(owner, receipt.id);
+      const rowId = this.rows.get(key) ?? this.nextRow++;
+      this.rows.set(key, rowId);
+      const summary: ReceiptSummary = {
+        ...receipt,
+        results: receipt.results.map(({ outcome }) => ({ outcome })),
+        rowId,
+        detailsThrough:
+          receipt.results.findLastIndex((result) => !!(result.answer || result.detail)) + 1,
+        steps: steps?.slice(),
+        source: owner === 'external' ? 'agent' : owner === 'preview' ? 'preview' : 'channel',
+      };
+      this.summariesByRecord.set(record, summary);
+      return summary;
+    });
+  }
+  /** Do not resolve an old row id against another owner, even when public ids coincide. */
+  recentReceipt(rowId: number): Receipt | undefined {
+    const record = this.latest().find(
+      ({ owner, receipt }) => this.rows.get(recordKey(owner, receipt.id)) === rowId,
+    );
+    return record && structuredClone(record.receipt);
   }
   markUncertain(owner: string, receipt: Receipt): void {
     const key = recordKey(owner, receipt.id);
@@ -135,7 +155,10 @@ export class Journal {
     const now = this.now();
     const before = this.records.size + this.fences.size;
     for (const [key, value] of this.records)
-      if (value.expiresAt < now - 86_400_000 && terminal(value.receipt)) this.records.delete(key);
+      if (value.expiresAt < now - 86_400_000 && terminal(value.receipt)) {
+        this.records.delete(key);
+        this.rows.delete(key);
+      }
     for (const [key, expiry] of this.fences) if (expiry <= now) this.fences.delete(key);
     return before !== this.records.size + this.fences.size;
   }

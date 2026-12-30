@@ -1,6 +1,6 @@
-import type { Action, ActionResult, Receipt } from '../protocol/schema';
+import type { ActionResult } from '../protocol/schema';
 import type { PointerUpdate } from '../shared/hit-region';
-import type { PresentationOrder } from '../protocol/presentation';
+import type { PresentationOrder, ReceiptSummary } from '../protocol/presentation';
 import type { ChatLine, ConnectionState } from './channel';
 import type {
   AccessReport,
@@ -23,10 +23,7 @@ export interface ModelLibraryRequest {
   id?: string;
 }
 
-export interface PanelReceipt extends Receipt {
-  steps?: Action['action'][];
-  source: 'agent' | 'channel' | 'preview';
-}
+export type PanelReceipt = ReceiptSummary;
 export interface SoundSettings {
   muted: boolean;
   volume: number;
@@ -66,7 +63,10 @@ export type ConnectionUpdate = Omit<ConnectionState, 'messages'> & {
   messages?: ChatLine[];
   append?: { line: ChatLine; count: number };
 };
-export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & { connection?: ConnectionUpdate };
+export type PanelUpdate = Partial<Omit<Snapshot, 'connection'>> & {
+  connection?: ConnectionUpdate;
+  receiptUpdates?: { order: number[]; rows: PanelReceipt[] };
+};
 export type PanelView = 'history' | 'settings' | 'receipts' | 'appearance';
 export interface ComposerEdit {
   conversationKey: string;
@@ -105,6 +105,8 @@ export interface DesktopBridge {
   onResponse(callback: (response: QuestionResponse) => void): () => void;
   stopTurn(session: string): Promise<void>;
   cancelBatch(id: string, session: string): Promise<void>;
+  receiptResults(rowId: number): Promise<ActionResult[]>;
+  copyReceipt(rowId: number, answerIndex?: number): Promise<void>;
   copyMessage(id: string, expectedRevision: string): Promise<void>;
   onDraft(callback: (draft: string) => void): () => void;
   sendGuide(options: { includeToken: boolean; expectedRevision: string }): Promise<void>;

@@ -317,6 +317,26 @@ async function start(): Promise<void> {
     },
     true,
   );
+  const recentReceipt = (input: unknown) => {
+    const rowId = z.number().int().positive().parse(input);
+    const receipt = panel.isVisible() ? journal.recentReceipt(rowId) : undefined;
+    if (!receipt) throw new Error('这条记录已不在当前列表中');
+    return receipt;
+  };
+  handle('app:receipt-results', (input) => recentReceipt(input).results);
+  handle('app:copy-receipt', (input) => {
+    const { rowId, answerIndex } = z
+      .object({
+        rowId: z.number().int().positive(),
+        answerIndex: z.number().int().min(0).max(15).optional(),
+      })
+      .strict()
+      .parse(input);
+    const receipt = recentReceipt(rowId);
+    const text = answerIndex === undefined ? receipt.id : receipt.results[answerIndex]?.answer;
+    if (!text) throw new Error('没有可复制的回答');
+    clipboard.writeText(text);
+  });
   handle('app:cancel-batch', async (input) => {
     const { id, session } = z
       .object({ id: z.string().min(1), session: z.string().min(1) })

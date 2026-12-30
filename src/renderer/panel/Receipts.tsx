@@ -1,24 +1,10 @@
-import { useState } from 'react';
-import type { Action, Receipt } from '../../protocol/schema';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { Receipt } from '../../protocol/schema';
 import type { PanelReceipt } from '../../contracts/client';
 import { Icon } from '../components/Icon';
+import { ReceiptDetails } from './ReceiptDetails';
+import { explain, labels, sources, steps } from './receipt-labels';
 
-const labels: Record<Receipt['status'], string> = {
-  accepted: '排队中',
-  running: '执行中',
-  completed: '已完成',
-  cancelled: '已取消',
-  failed: '失败',
-  unknown: '未确认',
-};
-const steps: Record<Action['action'], string> = {
-  say: '说话',
-  ask: '提问',
-  move: '移动',
-  emote: '表情',
-  perform: '模型动作',
-};
-const sources = { agent: 'Agent', preview: '动作预览', channel: '频道' };
 const filters = { all: '全部', active: '进行中', issues: '需查看', cancelled: '已取消' };
 type Filter = keyof typeof filters;
 type Run = (task: () => Promise<unknown>) => void;
@@ -42,32 +28,28 @@ function formatDate(value: number) {
   if (!Number.isFinite(updated.valueOf())) return '';
   return (updated.toDateString() === new Date().toDateString() ? time : date).format(updated);
 }
-const descriptions: Record<string, string> = {
-  'Question timed out without an answer': '等待回答超时，没有收到用户输入。',
-  'Question dismissed by user': '用户取消了提问，未提交回答。',
-  'User moved the pet': '用户拖动了桌宠，已停止当前动作。',
-  'Command expired in queue': '等待时间超过了这批动作的有效期。',
-  'Command deadline exceeded': '执行时间超过了这批动作的有效期。',
-  'Client restarted before execution was confirmed': '应用重启前没有确认结果。请先核对执行情况。',
-  'Receipt could not be persisted': '回执保存失败，请先核对执行情况。',
-  'Renderer process exited': '桌宠窗口意外退出，请先核对执行情况。',
-};
-const explain = (value: string) =>
-  Object.hasOwn(descriptions, value) ? descriptions[value] : value;
-function ReceiptRow({ receipt, run }: { receipt: PanelReceipt; run: Run }) {
-  const [cancelling, setCancelling] = useState(false);
-  const { status, source, completed, total, results, detail, id, session } = receipt;
+const ReceiptRow = memo(function ReceiptRow({ receipt, run }: { receipt: PanelReceipt; run: Run }) {
+  const [expanded, setExpanded] = useState(false);
+  const { status, source, completed, total, results, detail, id } = receipt;
   const names = receipt.steps?.map((step) => steps[step]);
   const headline = names?.length
     ? names.slice(0, 3).join(' → ') + (names.length > 3 ? ' …' : '')
     : '动作记录';
-  const inProgress = active(receipt);
   const bubble = source === 'channel' && receipt.steps?.length === 1 && receipt.steps[0] === 'say';
   const dismissed = bubble && status === 'cancelled' && !detail;
   const next = names?.[completed];
   return (
     <article className="receipt" data-status={status}>
-      <details>
+      <details
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open || event.nativeEvent.isComposing)
+            return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+        }}
+      >
         <summary>
           <span className="receipt-top">
             <span className={'status-pill ' + status}>{dismissed ? '已收起' : labels[status]}</span>
@@ -80,6 +62,11 @@ function ReceiptRow({ receipt, run }: { receipt: PanelReceipt; run: Run }) {
               {dismissed ? '对话内容不受影响' : completed + ' / ' + total + ' 步'}
               {status === 'running' && next && total > 1 ? ' · ' + next : ''}
             </span>
+            {source === 'agent' && (
+              <code title={id} className="receipt-id">
+                {id}
+              </code>
+            )}
             <time title={new Date(receipt.updatedAt).toLocaleString('zh-CN')}>
               {formatDate(receipt.updatedAt)}
             </time>
@@ -103,126 +90,181 @@ function ReceiptRow({ receipt, run }: { receipt: PanelReceipt; run: Run }) {
             </span>
           )}
         </summary>
-        <ol>
-          {Array.from({ length: total }, (_, i) => {
-            const result = results[i];
-            const state = result
-              ? labels[result.outcome]
-              : inProgress
-                ? i === completed && status === 'running'
-                  ? '执行中'
-                  : '等待中'
-                : status === 'unknown' && i === completed
-                  ? '未确认'
-                  : '未执行';
-            return (
-              <li key={i}>
-                <div>
-                  <span>
-                    {i + 1}. {names?.[i] ?? '动作'}
-                  </span>
-                  <span>{state}</span>
-                </div>
-                {result?.answer && <p className="result">回答 · {result.answer}</p>}
-                {result?.detail && result.detail !== detail && (
-                  <p className="result">{explain(result.detail)}</p>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        {detail && !attention(receipt) && <p className="result">{explain(detail)}</p>}
-        <dl>
-          <dt>批次</dt>
-          <dd>
-            <code>{id}</code>
-          </dd>
-          {session !== id && (
-            <>
-              <dt>任务</dt>
-              <dd>
-                <code>{session}</code>
-              </dd>
-            </>
-          )}
-        </dl>
-        {source === 'agent' && inProgress && (
-          <button
-            className="cancel-batch"
-            disabled={cancelling}
-            onClick={() => {
-              setCancelling(true);
-              run(async () => {
-                try {
-                  await window.embodied.cancelBatch(id, session);
-                } finally {
-                  setCancelling(false);
-                }
-              });
-            }}
-          >
-            <Icon name="stop" />
-            {cancelling ? '正在停止…' : '停止这批动作'}
-          </button>
-        )}
+        {expanded && <ReceiptDetails receipt={receipt} run={run} />}
       </details>
     </article>
   );
+});
+
+const pageSize = 20;
+function matches(row: PanelReceipt, query: string) {
+  if (!query) return true;
+  return [
+    row.id,
+    row.session,
+    sources[row.source],
+    labels[row.status],
+    ...(row.steps?.map((step) => steps[step]) ?? []),
+    row.detail && explain(row.detail),
+  ].some((value) => value?.toLowerCase().includes(query));
 }
 export function Receipts({ receipts, run }: { receipts: PanelReceipt[]; run: Run }) {
   const [filter, setFilter] = useState<Filter>('all');
+  const [limit, setLimit] = useState(pageSize);
+  const [searching, setSearching] = useState(false);
+  const [text, setText] = useState('');
+  const view = useRef<HTMLElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  const query = text.trim().toLowerCase();
+  const matching = receipts.filter((row) => matches(row, query));
   const groups = {
-    all: receipts,
-    active: receipts.filter(active),
-    issues: receipts.filter(attention),
-    cancelled: receipts.filter((r) => r.status === 'cancelled'),
+    all: matching,
+    active: matching.filter(active),
+    issues: matching.filter(attention),
+    cancelled: matching.filter((r) => r.status === 'cancelled'),
   };
   const shown = groups[filter];
+  const reset = () => {
+    setLimit(pageSize);
+    view.current?.closest('.detail-scroll')?.scrollTo({ top: 0 });
+  };
+  const close = () => {
+    setSearching(false);
+    setText('');
+    reset();
+    searchToggle.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
+      if (event.target instanceof Element && event.target.closest('dialog')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setSearching(true);
+        search.current?.select();
+      }
+    };
+    window.addEventListener('keydown', keyboard);
+    return () => window.removeEventListener('keydown', keyboard);
+  }, []);
   return (
-    <section className="receipts">
-      {receipts.length > 0 && (
-        <div className="receipt-filter segmented" role="group" aria-label="按执行状态筛选">
-          {(Object.keys(filters) as Filter[]).map((key) => (
-            <button
-              key={key}
-              className={filter === key ? 'selected' : ''}
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-            >
-              {filters[key]}
-              <small>{groups[key].length}</small>
-            </button>
-          ))}
+    <section
+      className="receipts"
+      ref={view}
+      onKeyDown={(event) => {
+        if (
+          searching &&
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229
+        ) {
+          event.preventDefault();
+          close();
+        }
+      }}
+    >
+      {(receipts.length > 0 || searching) && (
+        <div className="receipt-tools">
+          <div className="receipt-filter segmented" role="group" aria-label="按执行状态筛选">
+            {(Object.keys(filters) as Filter[]).map((key) => (
+              <button
+                key={key}
+                className={filter === key ? 'selected' : ''}
+                aria-pressed={filter === key}
+                onClick={() => {
+                  setFilter(key);
+                  reset();
+                }}
+              >
+                {filters[key]}
+                <small>{groups[key].length}</small>
+              </button>
+            ))}
+          </div>
+          <button
+            className="icon-button"
+            ref={searchToggle}
+            aria-label={searching ? '关闭回执搜索' : '搜索回执'}
+            aria-expanded={searching}
+            aria-keyshortcuts="Control+f"
+            title={searching ? '关闭搜索 · Esc' : '搜索回执 · Ctrl+F'}
+            onClick={() => (searching ? close() : setSearching(true))}
+          >
+            <Icon name={searching ? 'close' : 'search'} />
+          </button>
+          {searching && (
+            <input
+              type="search"
+              ref={search}
+              autoFocus
+              value={text}
+              maxLength={150}
+              aria-label="搜索回执"
+              placeholder="批次号、任务、来源或动作"
+              onChange={(event) => {
+                setText(event.target.value);
+                reset();
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229)
+                  return;
+                event.preventDefault();
+                const first = view.current?.querySelector<HTMLDetailsElement>('.receipt details');
+                if (!first) return;
+                first.open = true;
+                first.querySelector('summary')?.focus();
+              }}
+            />
+          )}
         </div>
       )}
       {!shown.length && (
         <div className="empty chat-empty">
           <span className="empty-icon">
-            <Icon name={filter === 'issues' ? 'check' : 'history'} />
+            <Icon name={query ? 'search' : filter === 'issues' ? 'check' : 'history'} />
           </span>
           <strong>
-            {filter === 'all'
-              ? '还没有执行记录'
-              : filter === 'issues'
-                ? '没有需要查看的异常'
-                : filter === 'active'
-                  ? '当前没有进行中的动作'
-                  : '没有已取消的动作'}
+            {query
+              ? '没有匹配的回执'
+              : filter === 'all'
+                ? '还没有执行记录'
+                : filter === 'issues'
+                  ? '没有需要查看的异常'
+                  : filter === 'active'
+                    ? '当前没有进行中的动作'
+                    : '没有已取消的动作'}
           </strong>
           <p>
-            {filter === 'all'
-              ? 'Agent 发起动作后，可以在这里查看每一步的结果。'
-              : '切换到全部可查看其他记录。'}
+            {query
+              ? matching.length
+                ? '切换到全部可查看其他状态的匹配记录。'
+                : '试试其他关键词，或缩短输入的批次号。'
+              : filter === 'all'
+                ? 'Agent 发起动作后，可以在这里查看每一步的结果。'
+                : '切换到全部可查看其他记录。'}
           </p>
         </div>
       )}
-      {shown.map((receipt) => (
-        <ReceiptRow
-          key={JSON.stringify([receipt.source, receipt.id, receipt.session])}
-          receipt={receipt}
-          run={run}
-        />
+      {shown.slice(0, limit).map((receipt) => (
+        <ReceiptRow key={receipt.rowId} receipt={receipt} run={run} />
       ))}
+      {shown.length > limit && (
+        <button
+          className="receipt-more"
+          onClick={(event) => {
+            const keyboard = event.detail === 0;
+            setLimit(limit + pageSize);
+            if (keyboard)
+              requestAnimationFrame(() =>
+                view.current?.querySelectorAll<HTMLElement>('.receipt summary')[limit]?.focus(),
+              );
+          }}
+        >
+          再显示 {Math.min(pageSize, shown.length - limit)} 条 · 已显示 {limit}/{shown.length}
+        </button>
+      )}
     </section>
   );
 }

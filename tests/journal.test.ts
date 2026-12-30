@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { PROTOCOL, type Receipt } from '../src/protocol/schema';
 import { Controller } from '../src/runtime/controller';
 import { Journal } from '../src/runtime/journal';
+import { applyReceiptUpdate, receiptUpdate } from '../src/shared/receipt-update';
 
 const dirs: string[] = [];
 function temporary() {
@@ -36,6 +37,52 @@ const read = (path: string) =>
     records: ReturnType<typeof entry>[];
     fences: Record<string, number>;
   };
+
+describe('local receipt summaries', () => {
+  it('uses distinct local ids, omits answers and prevents cross-owner lookups', () => {
+    const now = Date.now();
+    const journal = new Journal();
+    journal.put({ ...entry('same', now, 'first-private-answer'), owner: 'channel-one' });
+    journal.put({ ...entry('same', now, 'second-private-answer'), owner: 'channel-two' });
+    const before = journal.summaries();
+    expect(JSON.stringify(before)).not.toMatch(/private-answer|channel-one|channel-two/);
+    expect(before[0]?.rowId).not.toBe(before[1]?.rowId);
+    expect(journal.recentReceipt(before[1]!.rowId)?.results[0]?.answer).toBe(
+      'first-private-answer',
+    );
+    expect(journal.recentReceipt(before[0]!.rowId)?.results[0]?.answer).toBe(
+      'second-private-answer',
+    );
+    journal.put({ ...entry('same', now, 'changed-private-answer'), owner: 'channel-one' });
+    const after = journal.summaries();
+    const delta = receiptUpdate(before, after).receiptUpdates!;
+    expect(delta.rows).toHaveLength(1);
+    expect(delta.rows[0]?.rowId).toBe(before[1]?.rowId);
+    const result = applyReceiptUpdate(before, delta);
+    expect(result).toEqual(after);
+    expect(result[0]).toBe(before[0]);
+    expect(applyReceiptUpdate(result, delta)).toEqual(after);
+    expect(journal.list('channel-one')[0]?.results[0]?.answer).toBe('changed-private-answer');
+    expect(journal.recentReceipt(9999)).toBeUndefined();
+  });
+  it('retains only current rows across list rollover and never reuses a pruned key', () => {
+    let now = Date.now();
+    const journal = new Journal(undefined, () => now);
+    for (let i = 0; i < 100; i++) journal.put(entry('row-' + i, now));
+    const first = journal.summaries();
+    const oldest = first.at(-1)!.rowId;
+    journal.put(entry('latest', now));
+    const next = journal.summaries();
+    const changes = receiptUpdate(first, next).receiptUpdates!;
+    expect(changes.rows).toHaveLength(1);
+    expect(applyReceiptUpdate(first, changes)).toEqual(next);
+    expect(journal.recentReceipt(oldest)).toBeUndefined();
+    now += 86_410_000;
+    journal.put(entry('row-0', now));
+    expect(journal.summaries()[0]?.rowId).not.toBe(oldest);
+    expect(journal.recentReceipt(oldest)).toBeUndefined();
+  });
+});
 
 describe('receipt persistence', () => {
   it('persists acceptance before the first effect, partial progress before the next, and a single final result', async () => {

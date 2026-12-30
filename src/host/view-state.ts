@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron';
 import type { CompanionState, PanelUpdate, Snapshot } from '../contracts/client';
 import { connectionUpdate } from '../shared/connection-update';
+import { receiptUpdate } from '../shared/receipt-update';
 import type { ConnectionState } from '../contracts/channel';
 import type { AnelfClient } from '../integrations/anelf/client';
 import type { ConnectionService } from '../integrations/anelf/connection';
@@ -109,12 +110,19 @@ export function connectViews(context: Context) {
     watchingReceipts = false;
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   let receiptTimer: ReturnType<typeof setTimeout> | undefined;
+  let sentReceipts: Snapshot['receipts'] | undefined;
   let lastBusy = controller.hasWork('external'),
     lastActive = controller.active;
   const publishReceipts = () => {
     clearTimeout(receiptTimer);
     receiptTimer = undefined;
-    if (watchingReceipts) updatePanel(() => ({ receipts: journal.summaries() }));
+    if (!watchingReceipts || !available()) return;
+    const next = journal.summaries();
+    if (sentReceipts?.length === next.length && next.every((row, i) => row === sentReceipts?.[i]))
+      return;
+    const change = receiptUpdate(sentReceipts, next);
+    sentReceipts = next;
+    updatePanel(() => change);
   };
   const publishChannel = (state?: ConnectionState) => {
     clearTimeout(draftTimer);
@@ -134,15 +142,23 @@ export function connectViews(context: Context) {
     if (next.visible) sent = { conversationKey: next.conversationKey, connection: next.connection };
     return next;
   };
-  panel.on('show', () => updatePanel(restorePanel));
+  panel.on('show', () =>
+    updatePanel(() => {
+      const next = restorePanel();
+      sentReceipts = next.receipts;
+      return next;
+    }),
+  );
   // Chromium can still report 'visible' for a hidden transparent Electron window.
   panel.on('hide', () => {
     sent = undefined;
+    sentReceipts = undefined;
     if (!quitting() && !panel.isDestroyed())
       panel.webContents.send('app:state', { visible: false, question: null });
   });
   panel.webContents.on('did-start-loading', () => {
     sent = undefined;
+    sentReceipts = undefined;
     watchingDraft = false;
     watchingReceipts = false;
   });

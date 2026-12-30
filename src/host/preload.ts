@@ -42,6 +42,9 @@ const bridge: DesktopBridge = {
   },
   stopTurn: (session) => ipcRenderer.invoke('app:stop-turn', session),
   cancelBatch: (id, session) => ipcRenderer.invoke('app:cancel-batch', { id, session }),
+  receiptResults: (rowId) => ipcRenderer.invoke('app:receipt-results', rowId),
+  copyReceipt: (rowId, answerIndex) =>
+    ipcRenderer.invoke('app:copy-receipt', { rowId, answerIndex }),
   copyMessage: (id, expectedRevision) =>
     ipcRenderer.invoke('app:copy-message', { id, expectedRevision }),
   onDraft: (callback) => {
