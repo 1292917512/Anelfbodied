@@ -20,6 +20,7 @@ import type { ModelCapabilities } from '../../src/protocol/model';
 import type { HitRegion, PointerUpdate } from '../../src/shared/hit-region';
 import { regionBounds } from '../../src/shared/hit-region';
 import { meterSignal, voiceFixture } from './model-fixture';
+import { loopbackAdapter } from './mcp-network-fixture';
 
 const require = createRequire(import.meta.url);
 let app: ElectronApplication, panel: Page, pet: Page;
@@ -1059,6 +1060,16 @@ test.beforeEach(async () => {
     EMBODIED_TEST: '1',
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.EMBODIED_MCP_TLS_CERT;
+  delete env.EMBODIED_MCP_TLS_KEY;
+  if (
+    process.env.ANELF_FIXTURE &&
+    test.info().annotations.some(({ type }) => type === 'network-adapter')
+  ) {
+    const directory = dirname(process.env.ANELF_FIXTURE);
+    env.EMBODIED_MCP_TLS_CERT = join(directory, 'test-cert.pem');
+    env.EMBODIED_MCP_TLS_KEY = join(directory, 'test-key.pem');
+  }
   const launchEnv = Object.fromEntries(
     Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   );
@@ -4345,6 +4356,111 @@ test('MCP model library uses desktop pickers, hides paths and honors local appro
     await client.close();
   }
 });
+
+test(
+  'second computer configures chat and desktop through a separate MCP listener on loopback',
+  { annotation: { type: 'network-adapter' } },
+  async () => {
+    const adapter = await loopbackAdapter(app);
+    await openSettings();
+    await panel.getByRole('button', { name: 'MCP 接入', exact: true }).click();
+    const summary = panel.locator('.mcp-lan > summary');
+    await summary.click();
+    await panel.getByRole('button', { name: '刷新本机网络' }).click();
+    const select = panel.getByLabel('局域网本机地址');
+    await select.selectOption(adapter.host);
+    const trust = panel.getByLabel('我信任此网络');
+    const enable = panel.getByRole('button', { name: '开启并复制局域网地址' });
+    await trust.check();
+    await panel.getByLabel('仅允许此电脑访问').fill(adapter.peer);
+    await expect(trust).not.toBeChecked();
+    await expect(enable).toBeDisabled();
+    await trust.check();
+    await summary.click();
+    await summary.click();
+    await expect(trust).not.toBeChecked();
+    await trust.check();
+    await enable.click();
+    await expect(summary).toContainText('局域网已开启');
+    const { address, port } = await app.evaluate(() => ({
+      address: String(Reflect.get(globalThis, 'testAddress')),
+      port: Number(Reflect.get(globalThis, 'testPort')),
+    }));
+    const target = new URL(address);
+    expect(target.protocol).toBe(process.env.ANELF_FIXTURE ? 'https:' : 'http:');
+    expect(target.hostname).toBe(adapter.host);
+    expect(target.port).toBe(String(adapter.port));
+    expect(target.pathname.startsWith('/agent/abm_')).toBe(true);
+    target.hostname = '127.0.0.1';
+    target.port = String(port);
+    await app.evaluate(() => {
+      Reflect.set(globalThis, 'otherDevice', true);
+    });
+    expect((await fetch(target)).status).toBe(403);
+    await app.evaluate(() => {
+      Reflect.set(globalThis, 'otherDevice', false);
+    });
+    expect((await fetch(new URL('/v1/capabilities', target))).status).toBe(404);
+    const client = new Client({ name: 'second-computer', version: '1' });
+    const direct = new StreamableHTTPClientTransport(target);
+    try {
+      await client.connect(direct);
+      await expect(summary).toContainText('1 个会话');
+      const call = (name: string, args: Record<string, unknown> = {}) =>
+        client.callTool({ name, arguments: args });
+      expect(
+        (await call('pet_configure_desktop', { scale: 1.53, volume: 41 })).structuredContent,
+      ).toMatchObject({ settings: { scale: 1.53, volume: 41 } });
+      expect(
+        (
+          await call('pet_configure_connection', {
+            baseUrl: 'https://remote-chat.example',
+            userId: 'remote',
+            sessionId: 'test',
+            connect: false,
+          })
+        ).structuredContent,
+      ).toMatchObject({
+        settings: { userId: 'remote', autoConnect: false },
+        connection: { status: 'offline' },
+      });
+      const state = await panel.evaluate(() => window.embodied.snapshot());
+      expect(state.settings.baseUrl).toBe('https://remote-chat.example');
+      expect(state.sound.volume).toBe(41);
+      expect(state.appearance.scale).toBe(1.53);
+      expect(JSON.stringify(state).includes('abm_')).toBe(false);
+      await app.evaluate(() => {
+        Reflect.set(globalThis, 'offlineAdapter', true);
+      });
+      await panel.evaluate(() => window.embodied.mcpAccess({ action: 'refresh' }));
+      await expect(summary).toContainText('需要处理');
+      await expect(panel.getByRole('button', { name: '复制局域网地址' })).toBeDisabled();
+      await app.evaluate(() => {
+        Reflect.set(globalThis, 'offlineAdapter', false);
+      });
+      await panel.getByRole('button', { name: '刷新本机网络' }).click();
+      await expect(summary).toContainText('1 个会话');
+      await panel.getByRole('button', { name: '关闭局域网', exact: true }).click();
+      await panel.getByRole('button', { name: '确认关闭' }).click();
+      await expect(summary).toContainText('局域网已关闭');
+      await expect(summary).toBeFocused();
+      await expect
+        .poll(async () =>
+          fetch(target).then(
+            () => false,
+            () => true,
+          ),
+        )
+        .toBe(true);
+      expect((await request('/v1/capabilities')).ok).toBe(true);
+      expect((await readFile(join(data, 'mcp-access.json'), 'utf8')).includes(adapter.host)).toBe(
+        false,
+      );
+    } finally {
+      await client.close();
+    }
+  },
+);
 
 test('one direct MCP address configures the desktop and offline chat without headers, then revokes', async () => {
   await app.evaluate(({ clipboard, dialog }) => {
