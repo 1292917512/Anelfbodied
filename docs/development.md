@@ -72,12 +72,13 @@ Anelf HTTP 频道属于 `integrations/anelf/`：它处理会话历史、SSE 重�
 
 ### 配置与入口
 
-`transports/mcp.ts` 只注册动作与回执工具。`host/main.ts` 装配桌面和对话两个扩展。面板 IPC 与 MCP 使用相同的应用服务，避免在传输层复制配置或拼接窗口事件。
+`transports/mcp.ts` 只注册动作与回执工具。`host/main.ts` 装配桌面、对话和接入授权三个扩展。面板 IPC 与 MCP 使用相同的应用服务，避免在传输层复制配置或拼接窗口事件。
 
-- `contracts/desktop.ts` 保存桌面变更契约。`application/desktop-settings.ts` 校验同一补丁的所有字段，分存储原子替换，后续写入失败时尝试恢复前面的修改。该补偿机制不承诺断电时跨文件事务。大小、声音和行为变更保持模型版本，切换模型时重新激活。
+- `contracts/desktop.ts` 保存桌面变更契约。`application/desktop-settings.ts` 校验同一补丁的所有字段，分存储原子替换，后续写入失败时尝试恢复前面的修改。该补偿机制不承诺断电时跨文件事务。大小、声音和行为变更保持模型版本，切换模型时重新激活。大小和行为调整只推送变化的字段。面板和桌宠同时核对形象 ID 及模型版本，忽略已过期的调整。
+- `storage/replace-file.ts` 统一偏好写入。在目标目录独占创建临时文件，写完同步后再替换目标，失败时清理临时文件。频道设置先校验并保存成功，再按需断开旧连接。显式保存的屏幕和位置由 `host/desktop.ts` 管理，普通动画只更新实时位置。
 - `host/desktop-operations.ts` 与 `host/appearance.ts` 承接窗口、模型库、文件选择与更新。`integrations/desktop/` 只暴露允许的操作，模型来源用编号，避免发送目录路径。需要本机确认的操作在用户选择后重新核对目标与取消信号。
 - `integrations/anelf/connection.ts` 统一对话配置和连接，`integrations/anelf/mcp.ts` 负责参数和工具说明。目标变化清理旧对话并重置共享选择。频道业务以外的代码无需理解会话和技能协议。
-- `application/mcp-access.ts` 管理授权。随机值按用途与本机控制凭据生成独立专用地址。持久化成功后才允许新连接。`host/mcp-access.ts` 提供网卡、证书、存储与剪贴板。`transports/http.ts` 为局域网单独构造仅含 MCP 的路由。`transports/mcp-http.ts` 按入口隔离会话，先认证再解析请求体，撤销时清理进行中的调用。
+- `application/mcp-access.ts` 管理授权。随机值按用途与本机控制凭据生成独立专用地址。持久化成功后才允许新连接。`host/mcp-access.ts` 提供网卡、证书、存储与剪贴板。`transports/http.ts` 为局域网单独构造仅含 MCP 的路由。`transports/mcp-http.ts` 按入口隔离会话，先认证再解析请求体，撤销时清理进行中的调用。单独终止一个会话会关闭该会话内等待回执的请求，其他会话继续运行。
 - 桌面设置、频道、接入权限各自携带修订号。读状态不会修改修订号。模型版本、对话标识和 MCP 会话 ID 的生命周期各自独立。面板更改同步到工具，同一目标上未提交的编辑遇到冲突时应让用户决定。
 
 ### 回执持久化与面板更新

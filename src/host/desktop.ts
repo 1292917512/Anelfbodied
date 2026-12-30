@@ -8,6 +8,7 @@ import {
   type PetPlacement,
 } from '../shared/geometry';
 import type { PanelView } from '../contracts/client';
+import type { DesktopPosition } from '../contracts/pointer';
 import { productName } from '../shared/product';
 import { loadPlacement, savePlacement } from './placement';
 
@@ -57,15 +58,20 @@ export function createDesktop(
   });
   panel.setAlwaysOnTop(true, 'floating');
   let position: PetPlacement = saved.point;
+  let savedPosition = { x: position.x, y: position.y, displayId: saved.displayId ?? display.id };
   let origin: { placement: PetPlacement; displayId: number } | undefined;
   const place = (point: PetPlacement) => {
     position = point;
     pet.webContents.send('pet:state', { placement: point });
   };
+  const currentDisplay = () => screen.getDisplayMatching(pet.getBounds());
+  const persist = (point: PetPlacement, displayId: number) => {
+    savePlacement(preference.file, displayId, preference.skinId(), point);
+    savedPosition = { x: point.x, y: point.y, displayId };
+  };
   const remember = () => {
     try {
-      const displayId = screen.getDisplayMatching(pet.getBounds()).id;
-      savePlacement(preference.file, displayId, preference.skinId(), position);
+      persist(position, currentDisplay().id);
     } catch {
       log('placement-save-failed');
     }
@@ -173,6 +179,28 @@ export function createDesktop(
       origin = undefined;
     },
     placement: () => position,
+    placementState: () => {
+      const primary = screen.getPrimaryDisplay().id;
+      return {
+        position: { x: position.x, y: position.y, displayId: currentDisplay().id },
+        savedPosition: { ...savedPosition },
+        displays: screen.getAllDisplays().map(({ id }) => ({ id, primary: id === primary })),
+        dragging: !!origin,
+      };
+    },
+    setPlacement: ({ x, y, displayId }: DesktopPosition) => {
+      if (origin) throw new Error('请等待拖动完成');
+      const current = currentDisplay();
+      const destination =
+        displayId === undefined
+          ? current
+          : screen.getAllDisplays().find((item) => item.id === displayId);
+      if (!destination) throw new Error('目标屏幕已不可用');
+      const point = { x, y, bounds: position.bounds };
+      persist(point, destination.id);
+      if (destination.id !== current.id) pet.setBounds(destination.workArea);
+      place(point);
+    },
     resetPlacement: () => {
       place(defaultPlacement());
       remember();

@@ -34,7 +34,7 @@ export function loadPlacement(file: string, skinId: string) {
   return { displayId: undefined, point: defaultPlacement() };
 }
 
-/** Agent movement and transient display changes never write this preference. */
+/** Only deliberate position settings and drag completion are persisted. Animated moves are transient. */
 export function savePlacement(
   file: string,
   displayId: number,

@@ -16,7 +16,9 @@
 
 ## 窗口和模型
 
-`pet_desktop_control` 通过 `action` 执行窗口操作。用 `show`、`hide`、`open_panel`、`close_panel` 控制可见性。打开面板可指定 `view` 为 `settings`、`history`、`receipts` 或 `appearance`。还有 `move_to_cursor`、`reset_position`、`reload_model`、`stop_preview`。仅取消自己的动作优先用 `pet_cancel`。`stop` 停止外部动作和预览，频道回复使用 [频道管理](connection.md) 中的停止操作。
+`pet_desktop_control` 通过 `action` 执行窗口操作。用 `show`、`hide`、`open_panel`、`close_panel` 控制可见性。打开面板可指定 `view` 为 `mcp`（MCP 接入）、`settings`（对话配置）、`history`、`receipts` 或 `appearance`。还有 `move_to_cursor`、`reset_position`、`reload_model`、`stop_preview`。仅取消自己的动作优先用 `pet_cancel`。`stop` 停止外部动作和预览，频道回复使用 [频道管理](connection.md) 中的停止操作。
+
+用户要更改默认位置时，用 `pet_desktop_control` 传 `{"action":"set_position","position":{"x":0.75,"y":0.65}}`。横纵坐标在 0–1 内，从左到右、从上到下。可在 `position` 中指定 `displayId`，取自 `pet_desktop_state` 的 `pet.displays[].id`。省略时使用当前屏幕。等待拖动或移动动作完成后再设置。核对 `pet.savedPosition` 和实时的 `pet.position`。临时移动使用 `pet_execute` 的 `move`。
 
 `pet_model_library` 使用 `list` 读取缓存，`browse` 按需扫描，`refresh` 刷新现有来源，`discover` 查找支持的本机模型库。按 `query`、`offset`、`limit` 筛选，跟随 `nextOffset` 翻页。
 

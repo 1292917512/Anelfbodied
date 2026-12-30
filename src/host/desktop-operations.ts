@@ -95,14 +95,13 @@ export function registerDesktopOperations(
     },
     windows() {
       const model = control.models.summary();
-      const { x, y } = desktop.placement();
       return {
-        pet: { visible: pet.isVisible(), active: control.active, position: { x, y } },
+        pet: { visible: pet.isVisible(), active: control.active, ...desktop.placementState() },
         panel: { visible: panel.isVisible() },
         model,
       };
     },
-    control({ action, view, location }) {
+    control({ action, view, location, position }) {
       context.shutdown.throwIfAborted();
       switch (action) {
         case 'show':
@@ -115,6 +114,9 @@ export function registerDesktopOperations(
           return panel.hide();
         case 'move_to_cursor':
           return desktop.moveToCursor();
+        case 'set_position':
+          if (control.presenting === 'move') throw new Error('请等待移动完成');
+          return desktop.setPlacement(position!);
         case 'reset_position':
           return desktop.resetPlacement();
         case 'reload_model':

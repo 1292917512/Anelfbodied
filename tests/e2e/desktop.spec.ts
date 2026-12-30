@@ -4184,6 +4184,61 @@ test('connection edits reveal invalid fields and make token changes and undo una
   ).toBe('offline');
 });
 
+test('MCP saves an explicit home on a chosen display and keeps ordinary motion transient', async () => {
+  const client = await connectMcp();
+  const read = async () =>
+    (
+      (await client.callTool({ name: 'pet_desktop_state', arguments: {} })).structuredContent as {
+        pet: {
+          position: { x: number; y: number; displayId: number };
+          savedPosition: { x: number; y: number; displayId: number };
+          displays: { id: number; primary: boolean }[];
+          dragging: boolean;
+        };
+      }
+    ).pet;
+  const set = (position?: object, action = 'set_position') =>
+    client.callTool({ name: 'pet_desktop_control', arguments: { action, position } });
+  try {
+    const first = await read();
+    const displayId = first.position.displayId;
+    expect(first.displays.some((item) => item.id === displayId)).toBe(true);
+    expect(first.dragging).toBe(false);
+    for (const invalid of [
+      undefined,
+      { x: 0 },
+      { x: -1, y: 0 },
+      { x: 0.3, y: 0.6, displayId: Number.MAX_SAFE_INTEGER },
+    ]) {
+      expect((await set(invalid)).isError).toBe(true);
+    }
+    const position = { x: 0.28, y: 0.61, displayId };
+    expect((await set(position, 'hide')).isError).toBe(true);
+    expect(await readdir(data)).not.toContain('placement.json');
+    expect((await set(position)).isError).not.toBe(true);
+    const home = await read();
+    expect(home.position).toEqual(position);
+    expect(home.savedPosition).toEqual(position);
+    const saved = await readFile(join(data, 'placement.json'), 'utf8');
+    expect(JSON.parse(saved)).toMatchObject({ displayId, point: { x: 0.28, y: 0.61 } });
+    const move = await client.callTool({
+      name: 'pet_execute',
+      arguments: {
+        id: 'temporary-move',
+        commands: [{ action: 'move', x: 0.7, y: 0.12, durationMs: 200 }],
+      },
+    });
+    expect(move.structuredContent).toMatchObject({ status: 'completed' });
+    await expect.poll(async () => (await read()).position.x).toBeCloseTo(0.7);
+    expect((await read()).savedPosition).toEqual(position);
+    expect(await readFile(join(data, 'placement.json'), 'utf8')).toBe(saved);
+    expect((await set(undefined, 'reset_position')).isError).not.toBe(true);
+    expect((await read()).savedPosition).toMatchObject({ x: 0.78, y: 0.75, displayId });
+  } finally {
+    await client.close();
+  }
+});
+
 test('desktop MCP settings and windows work without chat and reject stale and partial writes', async () => {
   const client = await connectMcp();
   const call = (name: string, args: Record<string, unknown> = {}) =>

@@ -3,6 +3,14 @@ import type { PointerUpdate } from '../shared/hit-region';
 import type { Bounds, PetPlacement } from '../shared/geometry';
 
 const normalized = z.number().min(0).max(1);
+export const desktopPositionSchema = z
+  .object({
+    x: normalized,
+    y: normalized,
+    displayId: z.number().int().optional(),
+  })
+  .strict();
+export type DesktopPosition = z.infer<typeof desktopPositionSchema>;
 const modelBounds: z.ZodType<Bounds> = z.object({
   x: z.number().min(-4).max(4),
   y: z.number().min(-4).max(4),

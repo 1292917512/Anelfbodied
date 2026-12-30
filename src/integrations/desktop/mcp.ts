@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { desktopPositionSchema } from '../../contracts/pointer';
 import {
   desktopPatchSchema,
   panelViewSchema,
@@ -19,6 +20,7 @@ const controlSchema = z
       'open_panel',
       'close_panel',
       'move_to_cursor',
+      'set_position',
       'reset_position',
       'reload_model',
       'stop_preview',
@@ -27,6 +29,7 @@ const controlSchema = z
       'quit',
     ]),
     view: panelViewSchema.optional(),
+    position: desktopPositionSchema.optional(),
     location: locationSchema.optional(),
   })
   .strict();
@@ -81,11 +84,13 @@ export const desktopMcp = (ops: DesktopOperations) =>
         'pet_desktop_control',
         {
           description:
-            'Show or hide the pet, open_panel (view mcp for access addresses, settings for the conversation, history, receipts or appearance), close_panel, move_to_cursor, reset_position, reload_model, stop_preview or stop desktop actions. stop leaves conversation turns running. Use pet_execute with perform for a model action. open_location (requires location) and quit require local approval.',
+            'Show or hide the pet, open_panel (view mcp for access, settings for chat setup, history, receipts or appearance), close_panel, move_to_cursor, reset_position, reload_model, stop_preview or stop desktop actions. To save placement use set_position with position {x,y} from 0 to 1 (left to right, top to bottom) and optional position.displayId from pet.displays. For temporary motion use pet_execute move. stop leaves chat running. open_location (requires location) and quit require local approval.',
           inputSchema: controlSchema,
         },
         async (input, extra) => {
-          const { action, view, location } = input;
+          const { action, view, location, position } = input;
+          if ((action === 'set_position') !== !!position)
+            throw new Error('请仅在 set_position 时提供 position');
           if (view !== undefined && action !== 'open_panel')
             throw new Error('仅 open_panel 可指定 view');
           if ((action === 'open_location') !== !!location)
@@ -97,6 +102,8 @@ export const desktopMcp = (ops: DesktopOperations) =>
           try {
             await ops.control(input);
           } catch {
+            if (action === 'set_position')
+              throw new Error('无法设置位置，请确认屏幕可用、桌宠未在移动或拖动，并检查写入权限');
             throw new Error('桌面操作未完成，请检查桌面状态');
           }
           return snapshot();
